@@ -54,6 +54,15 @@ func main() {
 	}
 	log.Config(cfg.Log.Level, cfg.Log.Mode, os.Stdout)
 
+	if err := cfg.HTTPBasicAuth.Validate(); err != nil {
+		log.Error(ctx, "invalid API auth configuration", "err", err)
+		return
+	}
+	if cfg.HTTPBasicAuth.InsecureMode {
+		log.Warn(ctx, "ISSUER_INSECURE_MODE=true: the API has NO authentication. Anyone who can reach the API or the UI "+
+			"can create identities, issue and revoke credentials, and manage keys and payments. Public demos only.")
+	}
+
 	storage, err := db.NewStorage(cfg.Database.URL)
 	if err != nil {
 		log.Error(ctx, "cannot connect to database", "err", err)
@@ -241,6 +250,9 @@ func main() {
 }
 
 func middlewares(ctx context.Context, auth config.HTTPBasicAuth) []api.StrictMiddlewareFunc {
+	if auth.InsecureMode {
+		return []api.StrictMiddlewareFunc{api.LogMiddleware(ctx)}
+	}
 	return []api.StrictMiddlewareFunc{
 		api.LogMiddleware(ctx),
 		api.BasicAuthMiddleware(ctx, auth.User, auth.Password),

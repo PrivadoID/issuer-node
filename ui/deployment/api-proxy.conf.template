@@ -1,0 +1,26 @@
+# Included by nginx.conf. scripts/configure-nginx.sh fills in ${ISSUER_UI_API_PROXY_URL} at container start and writes
+# the result to /etc/nginx/issuer-ui-api-proxy.conf.
+#
+# The UI calls the issuer API through this location, so API calls stay on the UI's origin. nginx passes every request
+# on as is, including the Authorization header: the API checks the login, and its 401 (with WWW-Authenticate) makes
+# the browser show its login window.
+location /api/ {
+    # Browsers attach a saved login to requests that other sites trigger, too. Refuse those, so a malicious page
+    # cannot use a logged-in user's browser to call the API (CSRF).
+    # Browsers always send Origin on POST/PUT/PATCH/DELETE (over plain HTTP too) and pages cannot forge it.
+    # Allowed: GET/HEAD without Origin (the UI's own reads) and any method whose Origin host equals Host.
+    # The scheme is not compared: behind a TLS-terminating ingress $scheme is http while the browser sends https.
+    set $api_csrf "$request_method|$http_origin|$http_host";
+    if ($api_csrf !~ "^(GET\|\||HEAD\|\||[A-Z]+\|https?://([^/|]+)\|\2$)") {
+        return 403;
+    }
+
+    proxy_pass ${ISSUER_UI_API_PROXY_URL}/;
+    proxy_ssl_server_name on;
+
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    client_max_body_size 10m;
+    proxy_read_timeout 300s;
+}
