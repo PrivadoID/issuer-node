@@ -7,8 +7,9 @@ issuernode_repository_image: privadoid/issuernode-api
 issuernode_repository_tag: latest
 issuernode_ui_repository_image: privadoid/issuernode-ui
 issuernode_ui_repository_tag: latest
-uiPassword: password
-issuerUiInsecure: false
+# Keep false. true turns authentication off on the API (and so in the UI): anyone who can reach them can manage
+# identities, credentials, keys and payments. Public demos only. The API credentials are then not passed to the API.
+issuerInsecureMode: false
 issuerName: "My Issuer!"
 ingressEnabled: true
 privateKey:
@@ -132,10 +133,7 @@ uiIssuerNode:
     nodePort: 30003
     selector: ui-issuer-node
   configMap:
-    issuerApiAuthUser: user-issuer
-    issuerApiAuthPassword: password-issuer
     issuerApiUiIssuerName: my issuer k8s
-    issuerUiAuthUsername: user-ui
     issuerUiIpfsGatewayUrl: https://ipfs.io
     issuerApiUiName: issuer-node-ui-configmap
     issuerUiSchemaExplorerAndBuilderUrl: https://tools.privado.id

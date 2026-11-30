@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type envVarsT map[string]string
@@ -148,6 +149,41 @@ func TestLoad(t *testing.T) {
 	assert.Equal(t, "redis://@localhost:6379/1", cfg.Cache.Url)
 	assert.Equal(t, "redis", cfg.Cache.Provider)
 	assert.True(t, *cfg.MediaTypeManager.Enabled)
+	assert.False(t, cfg.HTTPBasicAuth.InsecureMode)
+}
+
+func TestLoadInsecureMode(t *testing.T) {
+	loadEnvironmentVariables(t, initVariables(t))
+	t.Setenv("ISSUER_INSECURE_MODE", "true")
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.True(t, cfg.HTTPBasicAuth.InsecureMode)
+}
+
+func TestHTTPBasicAuth_Validate(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		auth    HTTPBasicAuth
+		wantErr string
+	}{
+		{name: "secure, both set", auth: HTTPBasicAuth{User: "user", Password: "pass"}},
+		{name: "secure, user missing", auth: HTTPBasicAuth{Password: "pass"}, wantErr: "ISSUER_API_AUTH_USER must be set"},
+		{name: "secure, password missing", auth: HTTPBasicAuth{User: "user"}, wantErr: "ISSUER_API_AUTH_PASSWORD must be set"},
+		{name: "secure, both missing", auth: HTTPBasicAuth{}, wantErr: "ISSUER_API_AUTH_USER and ISSUER_API_AUTH_PASSWORD must be set"},
+		{name: "insecure, both empty", auth: HTTPBasicAuth{InsecureMode: true}},
+		{name: "insecure, user set", auth: HTTPBasicAuth{InsecureMode: true, User: "user"}, wantErr: "ISSUER_API_AUTH_USER must be empty"},
+		{name: "insecure, password set", auth: HTTPBasicAuth{InsecureMode: true, Password: "pass"}, wantErr: "ISSUER_API_AUTH_PASSWORD must be empty"},
+		{name: "insecure, both set", auth: HTTPBasicAuth{InsecureMode: true, User: "user", Password: "pass"}, wantErr: "ISSUER_API_AUTH_USER and ISSUER_API_AUTH_PASSWORD must be empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.auth.Validate()
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }
 
 func TestLoadKmsProviders(t *testing.T) {
