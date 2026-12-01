@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 
 import { Router } from "src/components/shared/Router";
 import { RouterProvider } from "src/components/shared/RouterProvide";
+import { AuthProvider } from "src/contexts/Auth";
 import { EnvProvider } from "src/contexts/Env";
 import { IdentityProvider } from "src/contexts/Identity";
 import { IssuerStateProvider } from "src/contexts/IssuerState";
@@ -30,11 +31,13 @@ root.render(
       <RouterProvider>
         <ConfigProvider theme={theme}>
           <App message={{ duration: TOAST_NOTIFICATION_TIMEOUT }}>
-            <IdentityProvider>
-              <IssuerStateProvider>
-                <Router />
-              </IssuerStateProvider>
-            </IdentityProvider>
+            <AuthProvider>
+              <IdentityProvider>
+                <IssuerStateProvider>
+                  <Router />
+                </IssuerStateProvider>
+              </IdentityProvider>
+            </AuthProvider>
           </App>
         </ConfigProvider>
       </RouterProvider>

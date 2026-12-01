@@ -1,8 +1,8 @@
-import axios from "axios";
 import { z } from "zod";
 
 import { Response, buildErrorResponse, buildSuccessResponse } from "src/adapters";
-import { ID, IDParser, Message, buildAuthorizationHeader, messageParser } from "src/adapters/api";
+import { ID, IDParser, Message, messageParser } from "src/adapters/api";
+import { apiClient } from "src/adapters/api/client";
 import { datetimeParser, getListParser, getStrictParser } from "src/adapters/parsers";
 import { ApiSchema, Env, JsonLdType } from "src/domain";
 import { getStorageByKey } from "src/utils/browser";
@@ -47,7 +47,7 @@ export async function importSchema({
   version?: string;
 }): Promise<Response<ID>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
       data: {
         description: description !== undefined ? description : null,
@@ -55,9 +55,6 @@ export async function importSchema({
         title: title !== undefined ? title : null,
         url: schemaUrl,
         version: version !== undefined ? version : null,
-      },
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
       },
       method: "POST",
       url: `${API_VERSION}/identities/${identifier}/schemas`,
@@ -80,11 +77,8 @@ export async function getApiSchema({
   signal?: AbortSignal;
 }): Promise<Response<ApiSchema>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/identities/${identifier}/schemas/${schemaID}`,
@@ -109,11 +103,8 @@ export async function getApiSchemas({
   signal: AbortSignal;
 }): Promise<Response<List<ApiSchema>>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       params: new URLSearchParams({
         ...(query !== undefined ? { [QUERY_SEARCH_PARAM]: query } : {}),
@@ -150,12 +141,9 @@ export async function updateSchema({
   schemaID: string;
 }): Promise<Response<Message>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
       data: payload,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "PATCH",
       url: `${API_VERSION}/identities/${identifier}/schemas/${schemaID}`,
     });

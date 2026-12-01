@@ -1,6 +1,8 @@
 package errors
 
-import "net/http"
+import (
+	"net/http"
+)
 
 // AuthError is a special error type used to signal an authorization error
 type AuthError struct {
@@ -24,7 +26,6 @@ func ResponseErrorHandlerFunc(w http.ResponseWriter, _ *http.Request, err error)
 	switch err.(type) {
 	case AuthError:
 		w.WriteHeader(http.StatusUnauthorized)
-		w.Header().Add("WWW-Authenticate", `Basic realm="restricted", charset="UTF-8"`)
 		_, _ = w.Write([]byte("\"Unauthorized\""))
 	default:
 		w.WriteHeader(http.StatusInternalServerError)

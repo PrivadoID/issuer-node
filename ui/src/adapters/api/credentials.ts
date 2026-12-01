@@ -1,16 +1,8 @@
-import axios from "axios";
 import { z } from "zod";
 
 import { Response, buildErrorResponse, buildSuccessResponse } from "src/adapters";
-import {
-  ID,
-  IDParser,
-  Message,
-  Sorter,
-  buildAuthorizationHeader,
-  messageParser,
-  serializeSorters,
-} from "src/adapters/api";
+import { ID, IDParser, Message, Sorter, messageParser, serializeSorters } from "src/adapters/api";
+import { apiClient } from "src/adapters/api/client";
 import {
   buildAppError,
   datetimeParser,
@@ -280,11 +272,8 @@ export async function getCredential({
   signal?: AbortSignal;
 }): Promise<Response<Credential>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/identities/${identifier}/credentials/${credentialID}`,
@@ -314,11 +303,8 @@ export async function getCredentials({
   signal?: AbortSignal;
 }): Promise<Response<Resource<Credential>>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       params: new URLSearchParams({
         ...(credentialSubject !== undefined ? { credentialSubject } : {}),
@@ -420,12 +406,9 @@ export async function createCredential({
   payload: CreateCredential;
 }): Promise<Response<ID>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
       data: payload,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "POST",
       url: `${API_VERSION}/identities/${identifier}/credentials`,
     });
@@ -445,11 +428,8 @@ export async function revokeCredential({
   nonce: number;
 }): Promise<Response<Message>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "POST",
       url: `${API_VERSION}/identities/${identifier}/credentials/revoke/${nonce}`,
     });
@@ -469,11 +449,8 @@ export async function deleteCredential({
   identifier: string;
 }): Promise<Response<Message>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "DELETE",
       url: `${API_VERSION}/identities/${identifier}/credentials/${id}`,
     });
@@ -546,11 +523,8 @@ export async function getLink({
   signal: AbortSignal;
 }): Promise<Response<Link>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/identities/${identifier}/credentials/links/${linkID}`,
@@ -576,11 +550,8 @@ export async function getLinks({
   signal?: AbortSignal;
 }): Promise<Response<List<Link>>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       params: new URLSearchParams({
         ...(query !== undefined ? { [QUERY_SEARCH_PARAM]: query } : {}),
@@ -616,12 +587,9 @@ export async function updateLink({
   };
 }): Promise<Response<Message>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
       data: payload,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "PATCH",
       url: `${API_VERSION}/identities/${identifier}/credentials/links/${id}`,
     });
@@ -641,11 +609,8 @@ export async function deleteLink({
   identifier: string;
 }): Promise<Response<Message>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "DELETE",
       url: `${API_VERSION}/identities/${identifier}/credentials/links/${id}`,
     });
@@ -678,12 +643,9 @@ export async function createLink({
   payload: CreateLink;
 }): Promise<Response<ID>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
       data: payload,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "POST",
       url: `${API_VERSION}/identities/${identifier}/credentials/links`,
     });
@@ -717,7 +679,7 @@ export async function createAuthRequestMessage({
   signal?: AbortSignal;
 }): Promise<Response<AuthRequestMessage>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
       method: "POST",
       signal,
@@ -749,20 +711,14 @@ export async function getIssuedMessages({
 }): Promise<Response<[IssuedMessage, IssuedMessage]>> {
   try {
     const [universalLinkResponse, deepLinkResponse] = await Promise.all([
-      axios({
+      apiClient({
         baseURL: env.api.url,
-        headers: {
-          Authorization: buildAuthorizationHeader(env),
-        },
         method: "GET",
         signal,
         url: `${API_VERSION}/identities/${identifier}/credentials/${credentialID}/offer`,
       }),
-      axios({
+      apiClient({
         baseURL: env.api.url,
-        headers: {
-          Authorization: buildAuthorizationHeader(env),
-        },
         method: "GET",
         params: { type: "deepLink" },
         signal,
@@ -794,12 +750,9 @@ export async function createAuthCredential({
   payload: CreateAuthCredential;
 }): Promise<Response<ID>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
       data: payload,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "POST",
       url: `${API_VERSION}/identities/${identifier}/create-auth-credential`,
     });

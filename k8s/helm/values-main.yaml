@@ -9,8 +9,7 @@ issuernode_ui_repository_image: 654654630007.dkr.ecr.eu-west-1.amazonaws.com/iss
 issuernode_ui_repository_tag: latest  # overridden by --set issuernode_ui_repository_tag in workflow
 
 issuerName: "Privado ID - Demo"
-issuerUiInsecure: "true"
-uiPassword: ""  # set via --set-literal uiPassword in workflow (secret: ISSUER_NODE_UI_AUTH_PASSWORD)
+issuerInsecureMode: true
 ingressEnabled: true
 issuerResolverFile: ""  # set via --set-literal issuerResolverFile in workflow (secret: ISSUER_NODE_RESOLVER_FILE)
 namespace: billions
@@ -144,10 +143,7 @@ uiIssuerNode:
     nodePort: 30003
     selector: ui-issuer-node
   configMap:
-    issuerApiAuthUser: user-issuer
-    issuerApiAuthPassword: ""
     issuerApiUiIssuerName: "Privado ID - Demo"
-    issuerUiAuthUsername: issuer-ui
     issuerUiIpfsGatewayUrl: https://ipfs-proxy-cache.privado.id
     issuerApiUiName: issuer-node-ui-configmap
     issuerUiSchemaExplorerAndBuilderUrl: https://tools.privado.id
