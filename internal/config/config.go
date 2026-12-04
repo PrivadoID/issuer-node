@@ -180,11 +180,58 @@ type Log struct {
 	Mode  int `env:"ISSUER_LOG_MODE" envDefault:"1" tip:"Log mode (1: JSON, 2: Text)"`
 }
 
-// HTTPBasicAuth configuration. Some of the endpoints are protected with basic http auth. Here you can set the
-// user and password to use.
+// HTTPBasicAuth configuration. The management endpoints of the API accept http basic auth with User and Password, or
+// an API token: a short-lived JWT that POST /v2/auth/token returns for the basic auth login. The UI logs in with
+// User and Password once, and from then on sends only the token, so the password does not stay in the browser.
 type HTTPBasicAuth struct {
 	User     string `env:"ISSUER_API_AUTH_USER" envDefault:""`
 	Password string `env:"ISSUER_API_AUTH_PASSWORD" envDefault:""`
+	// JWTSecret signs the API tokens (HS256). Changing it invalidates every token issued so far.
+	JWTSecret string `env:"ISSUER_API_AUTH_JWT_SECRET" envDefault:""`
+	// TokenTTL is how long an API token is valid. Then the UI asks for the login again.
+	TokenTTL time.Duration `env:"ISSUER_API_AUTH_TOKEN_TTL" envDefault:"1h"`
+	// InsecureMode turns authentication off: anyone who can reach the API, or the UI, can use every endpoint.
+	// For public demos only.
+	InsecureMode bool `env:"ISSUER_INSECURE_MODE" envDefault:"false"`
+}
+
+// MinJWTSecretLength is the minimum length of ISSUER_API_AUTH_JWT_SECRET in bytes: HS256 needs a key of at least 256
+// bits.
+const MinJWTSecretLength = 32
+
+// Validate rejects a half-done auth configuration, so the API never runs unprotected by accident:
+//   - ISSUER_INSECURE_MODE=false (default): ISSUER_API_AUTH_USER, ISSUER_API_AUTH_PASSWORD and
+//     ISSUER_API_AUTH_JWT_SECRET are required.
+//   - ISSUER_INSECURE_MODE=true: all three must be empty. Credentials that nobody checks would look like protection.
+func (a HTTPBasicAuth) Validate() error {
+	var set, missing []string
+	for _, v := range []struct{ name, value string }{
+		{"ISSUER_API_AUTH_USER", a.User},
+		{"ISSUER_API_AUTH_PASSWORD", a.Password},
+		{"ISSUER_API_AUTH_JWT_SECRET", a.JWTSecret},
+	} {
+		if v.value == "" {
+			missing = append(missing, v.name)
+		} else {
+			set = append(set, v.name)
+		}
+	}
+	if a.InsecureMode {
+		if len(set) > 0 {
+			return fmt.Errorf("%s must be empty when ISSUER_INSECURE_MODE=true: insecure mode has no authentication", strings.Join(set, ", "))
+		}
+		return nil
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%s must be set, or set ISSUER_INSECURE_MODE=true to run without authentication (public demos only)", strings.Join(missing, ", "))
+	}
+	if len(a.JWTSecret) < MinJWTSecretLength {
+		return fmt.Errorf("ISSUER_API_AUTH_JWT_SECRET must be at least %d bytes long, e.g. the output of `openssl rand -base64 32`", MinJWTSecretLength)
+	}
+	if a.TokenTTL <= 0 {
+		return fmt.Errorf("ISSUER_API_AUTH_TOKEN_TTL must be positive, e.g. 1h")
+	}
+	return nil
 }
 
 // MediaTypeManager enables or disables the media types manager
@@ -292,14 +339,6 @@ func checkEnvVars(ctx context.Context, cfg *Configuration) error {
 
 	if cfg.Database.URL == "" {
 		log.Info(ctx, "ISSUER_DATABASE_URL value is missing")
-	}
-
-	if cfg.HTTPBasicAuth.User == "" {
-		log.Info(ctx, "ISSUER_API_AUTH_USER value is missing")
-	}
-
-	if cfg.HTTPBasicAuth.Password == "" {
-		log.Info(ctx, "ISSUER_API_AUTH_PASSWORD value is missing")
 	}
 
 	if cfg.KeyStore.Address == "" {

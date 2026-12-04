@@ -43,6 +43,8 @@ apiIssuerNode:
   configMap:
     issuerApiAuthPassword: password-issuer
     issuerApiAuthUser: user-issuer
+    issuerApiAuthJwtSecret: ""
+    issuerApiAuthTokenTtl: 1h
     issuerCircuitPath: ./pkg/credentials/circuits
     issuerDbName: platformid
     issuerDbPassword: strongpasswordapp
@@ -122,10 +124,7 @@ uiIssuerNode:
     nodePort: 30003
     selector: ui-issuer-node
   configMap:
-    issuerApiAuthUser: user-issuer
-    issuerApiAuthPassword: password-issuer
     issuerApiUiIssuerName: my issuer k8s
-    issuerUiAuthUsername: user-ui
     issuerUiIpfsGatewayUrl: https://ipfs.io
     issuerApiUiName: issuer-node-ui-configmap
     issuerUiSchemaExplorerAndBuilderUrl: https://tools.privado.id
@@ -391,8 +390,6 @@ uidomain: ui.issuernode.polygonid.me
 apidomain: api.issuernode.polygonid.me
 
 publicIP: nil
-uiPassword: password
-issuerUiInsecure: false
 issuerName: "My Issuer!"
 ingressEnabled: false
 privateKey: default

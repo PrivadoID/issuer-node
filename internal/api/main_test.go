@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/hashicorp/vault/api"
@@ -15,6 +16,7 @@ import (
 	"github.com/piprate/json-gold/ld"
 	"github.com/stretchr/testify/require"
 
+	"github.com/polygonid/sh-id-platform/internal/apitoken"
 	cache2 "github.com/polygonid/sh-id-platform/internal/cache"
 	"github.com/polygonid/sh-id-platform/internal/common"
 	"github.com/polygonid/sh-id-platform/internal/config"
@@ -148,12 +150,23 @@ func middlewares(ctx context.Context) []StrictMiddlewareFunc {
 	usr, pass := authOk()
 	return []StrictMiddlewareFunc{
 		LogMiddleware(ctx),
-		BasicAuthMiddleware(ctx, usr, pass),
+		AuthMiddleware(ctx, usr, pass, testAPITokens()),
 	}
 }
 
 func authOk() (string, string) {
 	return "user", "password"
+}
+
+// testAPITokens issues and verifies API tokens for the authOk login.
+func testAPITokens() *apitoken.Manager {
+	usr, pass := authOk()
+	return apitoken.New(config.HTTPBasicAuth{
+		User:      usr,
+		Password:  pass,
+		JWTSecret: "0123456789abcdef0123456789abcdef",
+		TokenTTL:  time.Hour,
+	}, "https://testing.env")
 }
 
 func authWrong() (string, string) {
@@ -373,7 +386,7 @@ func newTestServer(t *testing.T, st *db.Storage) *testServer {
 	linkService := services.NewLinkService(storage, claimsService, qrService, repos.claims, repos.links, repos.schemas, schemaLoader, repos.sessions, pubSub, identityService, *networkResolver, cfg.UniversalLinks)
 	keyService := services.NewKey(keyStore, claimsService, repos.keyRepository)
 	discoveryService := services.NewDiscovery(mediaTypeManager, packageManager, mediaTypeManager.GetSupportedProtocolMessages())
-	server := NewServer(&cfg, identityService, accountService, connectionService, claimsService, qrService, NewPublisherMock(), packageManager, *networkResolver, nil, schemaService, linkService, displayMethodService, keyService, paymentService, discoveryService)
+	server := NewServer(&cfg, identityService, accountService, connectionService, claimsService, qrService, NewPublisherMock(), packageManager, *networkResolver, nil, schemaService, linkService, displayMethodService, keyService, paymentService, discoveryService, testAPITokens())
 
 	return &testServer{
 		Server: server,

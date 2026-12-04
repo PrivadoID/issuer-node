@@ -129,10 +129,21 @@ cp .env-issuer.sample .env-issuer
 *.env-issuer*
 ```bash
 ISSUER_SERVER_URL=<PUBLICLY_ACCESSIBLE_URL_POINTING_TO_ISSUER_SERVER_PORT>
-# API Auth credentials - You can change these values
+# API Auth credentials - You can change these values. The UI asks for the same login.
 ISSUER_API_AUTH_USER=user-issuer
 ISSUER_API_AUTH_PASSWORD=password-issuer
+# Signs the API tokens the UI logs in with. At least 32 bytes: generate it with `openssl rand -base64 32`.
+ISSUER_API_AUTH_JWT_SECRET=<YOUR_SECRET>
+# How long an API token (a UI login) is valid.
+ISSUER_API_AUTH_TOKEN_TTL=1h
+ISSUER_INSECURE_MODE=false
 ```
+`ISSUER_API_AUTH_USER`, `ISSUER_API_AUTH_PASSWORD` and `ISSUER_API_AUTH_JWT_SECRET` are required: the API does not start without them.
+
+The API accepts the login as http basic auth, or an API token: `POST /v2/auth/token` with the login (basic auth) returns a token that expires after `ISSUER_API_AUTH_TOKEN_TTL`, to send as `Authorization: Bearer <token>`. Changing the login or `ISSUER_API_AUTH_JWT_SECRET` invalidates the tokens issued before.
+
+> [!WARNING]
+> **`ISSUER_INSECURE_MODE=true` is for public demos only.** It turns authentication off: anyone who can reach the API or the UI can create identities, issue and revoke credentials, and manage keys and payment options. In this mode `ISSUER_API_AUTH_USER`, `ISSUER_API_AUTH_PASSWORD` and `ISSUER_API_AUTH_JWT_SECRET` must be empty, otherwise the API does not start.
 3. Create a file with the networks' configuration. You can copy and modify the provided sample file:
 
 ```bash
@@ -148,13 +159,7 @@ define the RPCs. that will use.
 ```bash 
 cp .env-ui.sample .env-ui
 ```
-If you want to disable UI authentication just change `ISSUER_UI_INSECURE=true`, or if you want to change ui authentication:
-
-*.env-ui*
-```bash
-ISSUER_UI_AUTH_USERNAME=<your-username>
-ISSUER_UI_AUTH_PASSWORD=<your-password>
-```
+The UI has no credentials of its own. It calls the API at `ISSUER_SERVER_URL`, and when the API asks for a login the UI shows its login page: enter `ISSUER_API_AUTH_USER` / `ISSUER_API_AUTH_PASSWORD` from `.env-issuer`. The UI exchanges the login for an API token and keeps only the token, only for the browser tab (session storage), until you log out or close the tab. The token expires after `ISSUER_API_AUTH_TOKEN_TTL`: then the UI asks for the login again, over the page you are on, so you do not lose your work. With `ISSUER_INSECURE_MODE=true` there is no login.
 
 5. Run API, UI and infrastructure (Postgres, localstorage and Redis)
 
@@ -224,7 +229,7 @@ make build && make run
 ```
 
 ### Development (UI)
-Local UI development requires the Node.js version in the `engines` field of `ui/package.json` and npm `>= 10`. In `ui/.env`, set the `VITE_*` values: `VITE_API_URL`, `VITE_API_USERNAME` and `VITE_API_PASSWORD` must match `ISSUER_SERVER_URL`, `ISSUER_API_AUTH_USER` and `ISSUER_API_AUTH_PASSWORD` in `.env-issuer`.
+Local UI development requires the Node.js version in the `engines` field of `ui/package.json` and npm `>= 10`. In `ui/.env`, set the `VITE_*` values: `VITE_API_URL` must match `ISSUER_SERVER_URL` in `.env-issuer`. The UI asks for the API login on its login page. Never put credentials in `VITE_*` variables: those are compiled into the public JS bundle.
 
 ```bash
 cd ui

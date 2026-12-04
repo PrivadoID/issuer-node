@@ -18,6 +18,7 @@ import (
 	iden3commProtocol "github.com/iden3/iden3comm/v2/protocol"
 
 	"github.com/polygonid/sh-id-platform/internal/api"
+	"github.com/polygonid/sh-id-platform/internal/apitoken"
 	"github.com/polygonid/sh-id-platform/internal/buildinfo"
 	"github.com/polygonid/sh-id-platform/internal/cache"
 	"github.com/polygonid/sh-id-platform/internal/config"
@@ -53,6 +54,19 @@ func main() {
 		return
 	}
 	log.Config(cfg.Log.Level, cfg.Log.Mode, os.Stdout)
+
+	if err := cfg.HTTPBasicAuth.Validate(); err != nil {
+		log.Error(ctx, "invalid API auth configuration", "err", err)
+		return
+	}
+	// apiTokens stays nil in insecure mode: the API needs no authentication and issues no tokens.
+	var apiTokens *apitoken.Manager
+	if cfg.HTTPBasicAuth.InsecureMode {
+		log.Warn(ctx, "ISSUER_INSECURE_MODE=true: the API has NO authentication. Anyone who can reach the API or the UI "+
+			"can create identities, issue and revoke credentials, and manage keys and payments. Public demos only.")
+	} else {
+		apiTokens = apitoken.New(cfg.HTTPBasicAuth, cfg.ServerUrl)
+	}
 
 	storage, err := db.NewStorage(cfg.Database.URL)
 	if err != nil {
@@ -210,8 +224,8 @@ func main() {
 
 	api.HandlerWithOptions(
 		api.NewStrictHandlerWithOptions(
-			api.NewServer(cfg, identityService, accountService, connectionsService, claimsService, qrService, publisher, packageManager, *networkResolver, serverHealth, schemaService, linkService, displayMethodService, keyService, paymentService, discoveryService),
-			middlewares(ctx, cfg.HTTPBasicAuth),
+			api.NewServer(cfg, identityService, accountService, connectionsService, claimsService, qrService, publisher, packageManager, *networkResolver, serverHealth, schemaService, linkService, displayMethodService, keyService, paymentService, discoveryService, apiTokens),
+			middlewares(ctx, cfg.HTTPBasicAuth, apiTokens),
 			api.StrictHTTPServerOptions{
 				RequestErrorHandlerFunc:  errors.RequestErrorHandlerFunc,
 				ResponseErrorHandlerFunc: errors.ResponseErrorHandlerFunc,
@@ -240,9 +254,12 @@ func main() {
 	log.Info(ctx, "Shutting down")
 }
 
-func middlewares(ctx context.Context, auth config.HTTPBasicAuth) []api.StrictMiddlewareFunc {
+func middlewares(ctx context.Context, auth config.HTTPBasicAuth, apiTokens *apitoken.Manager) []api.StrictMiddlewareFunc {
+	if auth.InsecureMode {
+		return []api.StrictMiddlewareFunc{api.LogMiddleware(ctx)}
+	}
 	return []api.StrictMiddlewareFunc{
 		api.LogMiddleware(ctx),
-		api.BasicAuthMiddleware(ctx, auth.User, auth.Password),
+		api.AuthMiddleware(ctx, auth.User, auth.Password, apiTokens),
 	}
 }

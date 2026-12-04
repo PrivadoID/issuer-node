@@ -1,8 +1,7 @@
-import axios from "axios";
 import { z } from "zod";
 
 import { Response, buildErrorResponse, buildSuccessResponse } from "src/adapters";
-import { buildAuthorizationHeader } from "src/adapters/api";
+import { apiClient } from "src/adapters/api/client";
 import { getListParser, getStrictParser } from "src/adapters/parsers";
 import {
   Blockchain,
@@ -39,11 +38,8 @@ export async function getIdentities({
   signal?: AbortSignal;
 }): Promise<Response<List<Identity>>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/identities`,
@@ -83,12 +79,9 @@ export async function createIdentity({
 }): Promise<Response<CreateIdentityResponse>> {
   try {
     const { credentialStatusType, displayName, ...didMetadata } = payload;
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
       data: { credentialStatusType, didMetadata, displayName },
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "POST",
       url: `${API_VERSION}/identities`,
     });
@@ -119,12 +112,9 @@ export async function getIdentity({
   signal?: AbortSignal;
 }): Promise<Response<IdentityDetails>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
 
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/identities/${identifier}`,
@@ -146,12 +136,9 @@ export async function updateIdentityDisplayName({
   identifier: string;
 }): Promise<Response<void>> {
   try {
-    await axios({
+    await apiClient({
       baseURL: env.api.url,
       data: { displayName },
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "PATCH",
       url: `${API_VERSION}/identities/${identifier}`,
     });
@@ -192,11 +179,8 @@ export async function getSupportedBlockchains({
   signal: AbortSignal;
 }): Promise<Response<List<Blockchain>>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/supported-networks`,

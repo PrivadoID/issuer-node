@@ -9,8 +9,7 @@ issuernode_ui_repository_image: 654654630007.dkr.ecr.eu-west-1.amazonaws.com/iss
 issuernode_ui_repository_tag: latest  # overridden by --set issuernode_ui_repository_tag in workflow
 
 issuerName: "Privado ID - Testing"
-issuerUiInsecure: "true"
-uiPassword: ""  # set via --set-literal uiPassword in workflow (secret: ISSUER_NODE_UI_AUTH_PASSWORD)
+issuerInsecureMode: true
 ingressEnabled: true
 issuerResolverFile: ""  # set via --set-literal issuerResolverFile in workflow (secret: ISSUER_NODE_RESOLVER_FILE)
 namespace: billions
@@ -70,6 +69,9 @@ apiIssuerNode:
     # overridden via --set-literal in workflow (secret: ISSUER_NODE_API_AUTH_PASSWORD)
     issuerApiAuthPassword: ""
     issuerApiAuthUser: user-issuer
+    # overridden via --set-literal in workflow (secret: ISSUER_NODE_API_AUTH_JWT_SECRET)
+    issuerApiAuthJwtSecret: ""
+    issuerApiAuthTokenTtl: 1h
     issuerCircuitPath: ./pkg/credentials/circuits
     issuerDbName: platformid
     issuerDbPassword: ""
@@ -152,11 +154,7 @@ uiIssuerNode:
     nodePort: 30003
     selector: ui-issuer-node
   configMap:
-    issuerApiAuthUser: user-issuer
-    # overridden via --set-literal in workflow (secret: ISSUER_NODE_API_AUTH_PASSWORD)
-    issuerApiAuthPassword: ""
     issuerApiUiIssuerName: "Privado ID - Testing"
-    issuerUiAuthUsername: issuer-ui
     issuerUiIpfsGatewayUrl: https://ipfs.io
     issuerApiUiName: issuer-node-ui-configmap
     issuerUiSchemaExplorerAndBuilderUrl: https://tools.privado.id

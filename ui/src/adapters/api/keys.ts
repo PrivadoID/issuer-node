@@ -1,8 +1,8 @@
-import axios from "axios";
 import { z } from "zod";
 
 import { Response, buildErrorResponse, buildSuccessResponse } from "src/adapters";
-import { ID, IDParser, Message, buildAuthorizationHeader, messageParser } from "src/adapters/api";
+import { ID, IDParser, Message, messageParser } from "src/adapters/api";
+import { apiClient } from "src/adapters/api/client";
 import { getResourceParser, getStrictParser } from "src/adapters/parsers";
 import { Env, Key, KeyType } from "src/domain";
 import { API_VERSION } from "src/utils/constants";
@@ -34,11 +34,8 @@ export async function getKeys({
   signal?: AbortSignal;
 }): Promise<Response<Resource<Key>>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       params: new URLSearchParams({
         ...(maxResults !== undefined ? { max_results: maxResults.toString() } : {}),
@@ -66,11 +63,8 @@ export async function getKey({
   signal?: AbortSignal;
 }): Promise<Response<Key>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/identities/${identifier}/keys/${keyID}`,
@@ -96,12 +90,9 @@ export async function createKey({
   payload: CreateKey;
 }): Promise<Response<ID>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
       data: payload,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "POST",
       url: `${API_VERSION}/identities/${identifier}/keys`,
     });
@@ -127,12 +118,9 @@ export async function updateKeyName({
   payload: UpdateKey;
 }) {
   try {
-    await axios({
+    await apiClient({
       baseURL: env.api.url,
       data: payload,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "PATCH",
       url: `${API_VERSION}/identities/${identifier}/keys/${keyID}`,
     });
@@ -153,11 +141,8 @@ export async function deleteKey({
   keyID: string;
 }): Promise<Response<Message>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "DELETE",
       url: `${API_VERSION}/identities/${identifier}/keys/${keyID}`,
     });
