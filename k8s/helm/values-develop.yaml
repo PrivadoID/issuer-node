@@ -69,6 +69,9 @@ apiIssuerNode:
     # overridden via --set-literal in workflow (secret: ISSUER_NODE_API_AUTH_PASSWORD)
     issuerApiAuthPassword: ""
     issuerApiAuthUser: user-issuer
+    # overridden via --set-literal in workflow (secret: ISSUER_NODE_API_AUTH_JWT_SECRET)
+    issuerApiAuthJwtSecret: ""
+    issuerApiAuthTokenTtl: 1h
     issuerCircuitPath: ./pkg/credentials/circuits
     issuerDbName: platformid
     issuerDbPassword: ""

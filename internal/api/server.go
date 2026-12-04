@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/iden3/iden3comm/v2"
 
+	"github.com/polygonid/sh-id-platform/internal/apitoken"
 	"github.com/polygonid/sh-id-platform/internal/config"
 	"github.com/polygonid/sh-id-platform/internal/core/ports"
 	"github.com/polygonid/sh-id-platform/internal/health"
@@ -33,10 +34,11 @@ type Server struct {
 	displayMethodService ports.DisplayMethodService
 	keyService           ports.KeyService
 	discoveryService     ports.DiscoveryService
+	apiTokens            *apitoken.Manager
 }
 
-// NewServer is a Server constructor
-func NewServer(cfg *config.Configuration, identityService ports.IdentityService, accountService ports.AccountService, connectionsService ports.ConnectionService, claimsService ports.ClaimService, qrService ports.QrStoreService, publisherGateway ports.Publisher, packageManager *iden3comm.PackageManager, networkResolver network.Resolver, health *health.Status, schemaService ports.SchemaService, linkService ports.LinkService, displayMethodService ports.DisplayMethodService, keyService ports.KeyService, paymentService ports.PaymentService, discoveryService ports.DiscoveryService) *Server {
+// NewServer is a Server constructor. apiTokens is nil in insecure mode: the API issues no tokens then.
+func NewServer(cfg *config.Configuration, identityService ports.IdentityService, accountService ports.AccountService, connectionsService ports.ConnectionService, claimsService ports.ClaimService, qrService ports.QrStoreService, publisherGateway ports.Publisher, packageManager *iden3comm.PackageManager, networkResolver network.Resolver, health *health.Status, schemaService ports.SchemaService, linkService ports.LinkService, displayMethodService ports.DisplayMethodService, keyService ports.KeyService, paymentService ports.PaymentService, discoveryService ports.DiscoveryService, apiTokens *apitoken.Manager) *Server {
 	return &Server{
 		cfg:                  cfg,
 		accountService:       accountService,
@@ -54,6 +56,7 @@ func NewServer(cfg *config.Configuration, identityService ports.IdentityService,
 		keyService:           keyService,
 		discoveryService:     discoveryService,
 		paymentService:       paymentService,
+		apiTokens:            apiTokens,
 	}
 }
 

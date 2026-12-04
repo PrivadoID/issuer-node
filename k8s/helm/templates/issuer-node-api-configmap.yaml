@@ -22,6 +22,8 @@ data:
   # Secure mode only: with ISSUER_INSECURE_MODE=true the API refuses to start if these are set.
   ISSUER_API_AUTH_PASSWORD: {{ required "Set apiIssuerNode.configMap.issuerApiAuthPassword (the API and UI login password)" .Values.apiIssuerNode.configMap.issuerApiAuthPassword | quote }}
   ISSUER_API_AUTH_USER: {{ required "Set apiIssuerNode.configMap.issuerApiAuthUser (the API and UI login)" .Values.apiIssuerNode.configMap.issuerApiAuthUser | quote }}
+  ISSUER_API_AUTH_JWT_SECRET: {{ required "Set apiIssuerNode.configMap.issuerApiAuthJwtSecret (signs the API tokens; at least 32 bytes, e.g. openssl rand -base64 32)" .Values.apiIssuerNode.configMap.issuerApiAuthJwtSecret | quote }}
+  ISSUER_API_AUTH_TOKEN_TTL: {{ .Values.apiIssuerNode.configMap.issuerApiAuthTokenTtl | quote }}
   {{- end }}
   ISSUER_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH: {{ .Values.apiIssuerNode.configMap.issuerKeyStorePluginIden3MountPath }}
   ISSUER_REVERSE_HASH_SERVICE_ENABLED: {{ .Values.apiIssuerNode.configMap.issuerReverseHashServiceEnabled | quote }}

@@ -1,12 +1,13 @@
 import axios, { isAxiosError } from "axios";
 
 // Every call to the issuer API goes through this client, never through the global axios instance: the client adds
-// the API login, which must not reach other hosts (the UI also downloads JSON schemas and JSON-LD contexts from IPFS
+// the API token, which must not reach other hosts (the UI also downloads JSON schemas and JSON-LD contexts from IPFS
 // and arbitrary URLs with axios).
 export const apiClient = axios.create();
 
-// The login is the API password itself, not a token that could be revoked, so it is kept only in sessionStorage: it
-// survives a page reload and is gone when the user logs out or closes the tab.
+// The authorization is "Bearer <API token>" (see createApiToken in src/adapters/api/auth.ts), never the API password.
+// It is kept in sessionStorage: it survives a page reload and is gone when the user logs out or closes the tab. The
+// token expires after ISSUER_API_AUTH_TOKEN_TTL; then the API rejects it and the UI asks for the login again.
 const AUTHORIZATION_STORAGE_KEY = "apiAuthorization";
 
 function readStoredAuthorization(): string | null {
@@ -39,20 +40,8 @@ export function setAuthorization(value: string | null) {
   }
 }
 
-export function buildBasicAuthorization({
-  password,
-  username,
-}: {
-  password: string;
-  username: string;
-}) {
-  // UTF-8, as the API compares raw bytes. window.btoa alone only accepts Latin-1 characters.
-  const bytes = new TextEncoder().encode(`${username}:${password}`);
-
-  return `Basic ${window.btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))}`;
-}
-
-// Notifies when the API rejects the login in use, e.g. after the password was changed.
+// Notifies when the API rejects the API token in use: it expired, or the API login or ISSUER_API_AUTH_JWT_SECRET
+// changed.
 export function onUnauthorized(listener: () => void) {
   unauthorizedListeners.add(listener);
 
@@ -71,8 +60,8 @@ apiClient.interceptors.request.use((config) => {
 
 apiClient.interceptors.response.use(undefined, (error: unknown) => {
   if (isAxiosError(error) && error.response?.status === 401) {
-    // Only when the rejected login is the one in use: not for a login attempt with new credentials, nor for a request
-    // sent with a login that has been replaced since.
+    // Only when the rejected authorization is the one in use: not for a login attempt (createApiToken), nor for a
+    // request sent with a token that has been replaced since.
     const sentAuthorization = error.config?.headers.get("Authorization") ?? null;
 
     if (sentAuthorization === authorization) {

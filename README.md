@@ -132,12 +132,18 @@ ISSUER_SERVER_URL=<PUBLICLY_ACCESSIBLE_URL_POINTING_TO_ISSUER_SERVER_PORT>
 # API Auth credentials - You can change these values. The UI asks for the same login.
 ISSUER_API_AUTH_USER=user-issuer
 ISSUER_API_AUTH_PASSWORD=password-issuer
+# Signs the API tokens the UI logs in with. At least 32 bytes: generate it with `openssl rand -base64 32`.
+ISSUER_API_AUTH_JWT_SECRET=<YOUR_SECRET>
+# How long an API token (a UI login) is valid.
+ISSUER_API_AUTH_TOKEN_TTL=1h
 ISSUER_INSECURE_MODE=false
 ```
-`ISSUER_API_AUTH_USER` and `ISSUER_API_AUTH_PASSWORD` are required: the API does not start without them.
+`ISSUER_API_AUTH_USER`, `ISSUER_API_AUTH_PASSWORD` and `ISSUER_API_AUTH_JWT_SECRET` are required: the API does not start without them.
+
+The API accepts the login as http basic auth, or an API token: `POST /v2/auth/token` with the login (basic auth) returns a token that expires after `ISSUER_API_AUTH_TOKEN_TTL`, to send as `Authorization: Bearer <token>`. Changing the login or `ISSUER_API_AUTH_JWT_SECRET` invalidates the tokens issued before.
 
 > [!WARNING]
-> **`ISSUER_INSECURE_MODE=true` is for public demos only.** It turns authentication off: anyone who can reach the API or the UI can create identities, issue and revoke credentials, and manage keys and payment options. In this mode `ISSUER_API_AUTH_USER` and `ISSUER_API_AUTH_PASSWORD` must be empty, otherwise the API does not start.
+> **`ISSUER_INSECURE_MODE=true` is for public demos only.** It turns authentication off: anyone who can reach the API or the UI can create identities, issue and revoke credentials, and manage keys and payment options. In this mode `ISSUER_API_AUTH_USER`, `ISSUER_API_AUTH_PASSWORD` and `ISSUER_API_AUTH_JWT_SECRET` must be empty, otherwise the API does not start.
 3. Create a file with the networks' configuration. You can copy and modify the provided sample file:
 
 ```bash
@@ -153,7 +159,7 @@ define the RPCs. that will use.
 ```bash 
 cp .env-ui.sample .env-ui
 ```
-The UI has no credentials of its own. It calls the API at `ISSUER_SERVER_URL`, and when the API asks for a login the UI shows its login page: enter `ISSUER_API_AUTH_USER` / `ISSUER_API_AUTH_PASSWORD` from `.env-issuer`. The UI keeps the login only for the browser tab (session storage) until you log out or close the tab. With `ISSUER_INSECURE_MODE=true` there is no login.
+The UI has no credentials of its own. It calls the API at `ISSUER_SERVER_URL`, and when the API asks for a login the UI shows its login page: enter `ISSUER_API_AUTH_USER` / `ISSUER_API_AUTH_PASSWORD` from `.env-issuer`. The UI exchanges the login for an API token and keeps only the token, only for the browser tab (session storage), until you log out or close the tab. The token expires after `ISSUER_API_AUTH_TOKEN_TTL`: then the UI asks for the login again, over the page you are on, so you do not lose your work. With `ISSUER_INSECURE_MODE=true` there is no login.
 
 5. Run API, UI and infrastructure (Postgres, localstorage and Redis)
 

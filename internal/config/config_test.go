@@ -130,6 +130,8 @@ func TestLoad(t *testing.T) {
 	assert.Equal(t, 1, cfg.Log.Mode)
 	assert.Equal(t, "user-issuer", cfg.HTTPBasicAuth.User)
 	assert.Equal(t, "password-issuer", cfg.HTTPBasicAuth.Password)
+	assert.Equal(t, "0123456789abcdef0123456789abcdef", cfg.HTTPBasicAuth.JWTSecret)
+	assert.Equal(t, 90*time.Minute, cfg.HTTPBasicAuth.TokenTTL)
 	assert.Equal(t, "https://gateway.pinata.cloud", cfg.IPFS.GatewayURL)
 	assert.Equal(t, "https://vault.privado.id", cfg.KeyStore.Address)
 	assert.Equal(t, "iden3", cfg.KeyStore.PluginIden3MountPath)
@@ -161,19 +163,26 @@ func TestLoadInsecureMode(t *testing.T) {
 }
 
 func TestHTTPBasicAuth_Validate(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef" // 32 bytes
 	for _, tc := range []struct {
 		name    string
 		auth    HTTPBasicAuth
 		wantErr string
 	}{
-		{name: "secure, both set", auth: HTTPBasicAuth{User: "user", Password: "pass"}},
-		{name: "secure, user missing", auth: HTTPBasicAuth{Password: "pass"}, wantErr: "ISSUER_API_AUTH_USER must be set"},
-		{name: "secure, password missing", auth: HTTPBasicAuth{User: "user"}, wantErr: "ISSUER_API_AUTH_PASSWORD must be set"},
-		{name: "secure, both missing", auth: HTTPBasicAuth{}, wantErr: "ISSUER_API_AUTH_USER and ISSUER_API_AUTH_PASSWORD must be set"},
-		{name: "insecure, both empty", auth: HTTPBasicAuth{InsecureMode: true}},
+		{name: "secure, all set", auth: HTTPBasicAuth{User: "user", Password: "pass", JWTSecret: secret, TokenTTL: time.Hour}},
+		{name: "secure, user missing", auth: HTTPBasicAuth{Password: "pass", JWTSecret: secret, TokenTTL: time.Hour}, wantErr: "ISSUER_API_AUTH_USER must be set"},
+		{name: "secure, password missing", auth: HTTPBasicAuth{User: "user", JWTSecret: secret, TokenTTL: time.Hour}, wantErr: "ISSUER_API_AUTH_PASSWORD must be set"},
+		{name: "secure, secret missing", auth: HTTPBasicAuth{User: "user", Password: "pass", TokenTTL: time.Hour}, wantErr: "ISSUER_API_AUTH_JWT_SECRET must be set"},
+		{name: "secure, all missing", auth: HTTPBasicAuth{TokenTTL: time.Hour}, wantErr: "ISSUER_API_AUTH_USER, ISSUER_API_AUTH_PASSWORD, ISSUER_API_AUTH_JWT_SECRET must be set"},
+		{name: "secure, secret too short", auth: HTTPBasicAuth{User: "user", Password: "pass", JWTSecret: secret[1:], TokenTTL: time.Hour}, wantErr: "ISSUER_API_AUTH_JWT_SECRET must be at least 32 bytes long"},
+		{name: "secure, zero ttl", auth: HTTPBasicAuth{User: "user", Password: "pass", JWTSecret: secret}, wantErr: "ISSUER_API_AUTH_TOKEN_TTL must be positive"},
+		{name: "secure, negative ttl", auth: HTTPBasicAuth{User: "user", Password: "pass", JWTSecret: secret, TokenTTL: -time.Hour}, wantErr: "ISSUER_API_AUTH_TOKEN_TTL must be positive"},
+		{name: "insecure, all empty", auth: HTTPBasicAuth{InsecureMode: true, TokenTTL: time.Hour}},
 		{name: "insecure, user set", auth: HTTPBasicAuth{InsecureMode: true, User: "user"}, wantErr: "ISSUER_API_AUTH_USER must be empty"},
 		{name: "insecure, password set", auth: HTTPBasicAuth{InsecureMode: true, Password: "pass"}, wantErr: "ISSUER_API_AUTH_PASSWORD must be empty"},
-		{name: "insecure, both set", auth: HTTPBasicAuth{InsecureMode: true, User: "user", Password: "pass"}, wantErr: "ISSUER_API_AUTH_USER and ISSUER_API_AUTH_PASSWORD must be empty"},
+		{name: "insecure, secret set", auth: HTTPBasicAuth{InsecureMode: true, JWTSecret: secret}, wantErr: "ISSUER_API_AUTH_JWT_SECRET must be empty"},
+		{name: "insecure, user and password set", auth: HTTPBasicAuth{InsecureMode: true, User: "user", Password: "pass"}, wantErr: "ISSUER_API_AUTH_USER, ISSUER_API_AUTH_PASSWORD must be empty"},
+		{name: "insecure, all set", auth: HTTPBasicAuth{InsecureMode: true, User: "user", Password: "pass", JWTSecret: secret}, wantErr: "ISSUER_API_AUTH_USER, ISSUER_API_AUTH_PASSWORD, ISSUER_API_AUTH_JWT_SECRET must be empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.auth.Validate()
@@ -290,6 +299,8 @@ func initVariables(t *testing.T) envVarsT {
 		"ISSUER_LOG_MODE":                             "1",
 		"ISSUER_API_AUTH_USER":                        "user-issuer",
 		"ISSUER_API_AUTH_PASSWORD":                    "password-issuer",
+		"ISSUER_API_AUTH_JWT_SECRET":                  "0123456789abcdef0123456789abcdef",
+		"ISSUER_API_AUTH_TOKEN_TTL":                   "90m",
 		"ISSUER_IPFS_GATEWAY_URL":                     "https://gateway.pinata.cloud",
 		"ISSUER_KEY_STORE_ADDRESS":                    "https://vault.privado.id",
 		"ISSUER_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH":    "iden3",

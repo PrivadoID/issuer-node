@@ -57,6 +57,8 @@ apiIssuerNode:
   configMap:
     issuerApiAuthPassword: ""
     issuerApiAuthUser: user-issuer
+    issuerApiAuthJwtSecret: ""
+    issuerApiAuthTokenTtl: 1h
     issuerCircuitPath: ./pkg/credentials/circuits
     issuerDbName: platformid
     issuerDbPassword: strongpasswordapp
