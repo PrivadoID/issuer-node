@@ -71,7 +71,11 @@ cp .env-ui.sample .env-ui
 *.env-issuer*
 ```bash
 ISSUER_SERVER_URL=<PUBLICLY_ACCESSIBLE_URL_POINTING_TO_ISSUER_SERVER_PORT>
+# Signs the API tokens the UI logs in with. At least 32 bytes: generate it with `openssl rand -base64 32`.
+ISSUER_API_AUTH_JWT_SECRET=<YOUR_SECRET>
 ```
+The API does not start without `ISSUER_API_AUTH_JWT_SECRET`. The API is publicly reachable, so also change the sample
+login, `ISSUER_API_AUTH_USER` / `ISSUER_API_AUTH_PASSWORD`.
 
 3. Create a file with the networks' configuration. You can copy and modify the provided sample file:
 
@@ -106,9 +110,9 @@ make private_key=<private-key> import-private-key-to-kms
 ```
 
 then visit:
-* http://localhost:8088/ to access the UI (default username / password are: user-ui, password-ui). You can set them using env [vars](.env-ui.sample).
-* <PUBLICLY_ACCESSIBLE_URL_POINTING_TO_ISSUER_SERVER_PORT>:3001/ to access the API. (default username / password are: user-issuer, password-issuer)
-  You can set them using env [vars](.env-issuer.sample).
+* http://localhost:8088/ to access the UI. It asks for the API login (default username / password are: user-issuer, password-issuer).
+* <PUBLICLY_ACCESSIBLE_URL_POINTING_TO_ISSUER_SERVER_PORT>:3001/ to access the API, with the same login.
+  You can set it using env [vars](.env-issuer.sample).
 
 **Different installation alternatives can be seen later.**
 
@@ -342,7 +346,7 @@ This [Quick Start Demo](https://docs.privado.id/docs/quick-start-demo) will walk
 
 * [Privado ID Schema Explorer](https://tools.privado.id): Browse and reuse community-maintained VC schemas.
 * [Privado ID Schema Builder](https://tools.privado.id/builder): A tool for easy VC schema creation.
-* [Privado ID Demo Issuer](https://user-ui:password-ui@issuer-node-testing.privado.id): A demo version of the Issuer Node in action.
+* [Privado ID Demo Issuer](https://issuer-node-testing.privado.id): A demo version of the Issuer Node in action.
 * [Privado ID Query Builder](https://tools.privado.id/query-builder): Build and customize queries to verify VCs.
 * [Privado ID Verifier Backend Demo](https://verifier-backend.privado.id): Demo of our [reference implementation](https://github.com/0xPolygonID/verifier-backend) of a verifier backend.
 * [Privado ID Web Wallet](https://wallet.privado.id): Identity and credential wallet for web clients.
