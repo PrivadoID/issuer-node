@@ -58,7 +58,8 @@ paths:
         that expires after ISSUER_API_AUTH_TOKEN_TTL (1 hour by default). Send it as `Authorization: Bearer <token>`
         to any endpoint that accepts bearerAuth. When it expires, request a new one. This endpoint accepts only basic
         auth, so a token can not be used to get a new one. Changing ISSUER_API_AUTH_USER, ISSUER_API_AUTH_PASSWORD or
-        ISSUER_API_AUTH_JWT_SECRET invalidates the tokens issued before.
+        ISSUER_API_AUTH_JWT_SECRET invalidates the tokens issued before. To end a token before it expires, revoke it
+        (POST /v2/auth/token/revoke).
         With ISSUER_INSECURE_MODE=true the API needs no authentication and this endpoint returns 400.
       security:
         - basicAuth: [ ]
@@ -71,6 +72,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/APIToken'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '500':
+          $ref: '#/components/responses/500'
+
+  /v2/auth/token/revoke:
+    post:
+      summary: Revoke API Token
+      operationId: RevokeAPIToken
+      description: |
+        Revokes an API token before it expires: the API rejects it from then on. The UI does this when the user logs
+        out. Revoking a token that the API rejects already, such as an expired one, changes nothing and succeeds too.
+        The API keeps the revocation in its cache (ISSUER_CACHE_PROVIDER), which all its replicas must share, until
+        the token expires.
+        With ISSUER_INSECURE_MODE=true the API needs no authentication and this endpoint returns 400.
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+      tags:
+        - API Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeAPITokenRequest'
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericMessage'
         '400':
           $ref: '#/components/responses/400'
         '401':
@@ -2222,6 +2258,16 @@ components:
           type: string
           format: date-time
           example: '2026-12-02T11:00:00Z'
+
+    RevokeAPITokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          description: The API token to revoke.
+          example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
 
     GenericErrorMessage:
       type: object

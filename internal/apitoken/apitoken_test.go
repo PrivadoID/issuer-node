@@ -1,7 +1,9 @@
 package apitoken
 
 import (
+	"context"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/polygonid/sh-id-platform/internal/cache"
 	"github.com/polygonid/sh-id-platform/internal/config"
 )
 
@@ -24,19 +27,24 @@ func testAuth() config.HTTPBasicAuth {
 }
 
 func newManager(auth config.HTTPBasicAuth, issuer string, now time.Time) *Manager {
-	m := New(auth, issuer)
+	return newManagerWith(auth, issuer, now, cache.NewMemoryCache())
+}
+
+func newManagerWith(auth config.HTTPBasicAuth, issuer string, now time.Time, revocations RevocationList) *Manager {
+	m := New(auth, issuer, revocations)
 	m.now = func() time.Time { return now }
 	return m
 }
 
 func TestIssueAndVerify(t *testing.T) {
+	ctx := context.Background()
 	now := time.Date(2026, 12, 2, 10, 0, 0, 500, time.UTC)
 	m := newManager(testAuth(), testIssuer, now)
 
 	token, expiresAt, err := m.Issue()
 	require.NoError(t, err)
 	assert.Equal(t, time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC), expiresAt.UTC())
-	require.NoError(t, m.Verify(token))
+	require.NoError(t, m.Verify(ctx, token))
 
 	parsed, err := jwt.ParseString(token, jwt.WithKey(jwa.HS256(), []byte(testSecret)), jwt.WithValidate(false))
 	require.NoError(t, err)
@@ -51,17 +59,19 @@ func TestIssueAndVerify(t *testing.T) {
 }
 
 func TestVerifyExpiry(t *testing.T) {
+	ctx := context.Background()
 	issuedAt := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	token, _, err := newManager(testAuth(), testIssuer, issuedAt).Issue()
 	require.NoError(t, err)
 
-	assert.NoError(t, newManager(testAuth(), testIssuer, issuedAt.Add(59*time.Minute)).Verify(token))
-	assert.Error(t, newManager(testAuth(), testIssuer, issuedAt.Add(time.Hour+acceptableSkew+time.Second)).Verify(token))
+	assert.NoError(t, newManager(testAuth(), testIssuer, issuedAt.Add(59*time.Minute)).Verify(ctx, token))
+	assert.Error(t, newManager(testAuth(), testIssuer, issuedAt.Add(time.Hour+acceptableSkew+time.Second)).Verify(ctx, token))
 	// Issued in the future: a clock gone wrong, or a forged iat.
-	assert.Error(t, newManager(testAuth(), testIssuer, issuedAt.Add(-time.Hour)).Verify(token))
+	assert.Error(t, newManager(testAuth(), testIssuer, issuedAt.Add(-time.Hour)).Verify(ctx, token))
 }
 
 func TestVerifyRejects(t *testing.T) {
+	ctx := context.Background()
 	now := time.Now()
 	m := newManager(testAuth(), testIssuer, now)
 	token, _, err := m.Issue()
@@ -81,7 +91,7 @@ func TestVerifyRejects(t *testing.T) {
 		"another issuer":   newManager(testAuth(), "https://other.example.com", now),
 	} {
 		t.Run(name, func(t *testing.T) {
-			assert.Error(t, verifier.Verify(token))
+			assert.Error(t, verifier.Verify(ctx, token))
 		})
 	}
 
@@ -90,7 +100,7 @@ func TestVerifyRejects(t *testing.T) {
 
 	t.Run("alg none", func(t *testing.T) {
 		header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
-		assert.Error(t, m.Verify(header+"."+parts[1]+"."))
+		assert.Error(t, m.Verify(ctx, header+"."+parts[1]+"."))
 	})
 
 	t.Run("tampered payload", func(t *testing.T) {
@@ -98,15 +108,24 @@ func TestVerifyRejects(t *testing.T) {
 		require.NoError(t, err)
 		tampered := strings.Replace(string(payload), `"sub":"user"`, `"sub":"admin"`, 1)
 		require.NotEqual(t, string(payload), tampered)
-		assert.Error(t, m.Verify(parts[0]+"."+base64.RawURLEncoding.EncodeToString([]byte(tampered))+"."+parts[2]))
+		assert.Error(t, m.Verify(ctx, parts[0]+"."+base64.RawURLEncoding.EncodeToString([]byte(tampered))+"."+parts[2]))
 	})
 
 	t.Run("no login fingerprint", func(t *testing.T) {
-		unsigned, err := jwt.NewBuilder().Issuer(testIssuer).Subject("user").IssuedAt(now).Expiration(now.Add(time.Hour)).Build()
+		unsigned, err := jwt.NewBuilder().Issuer(testIssuer).Subject("user").JwtID("id").IssuedAt(now).Expiration(now.Add(time.Hour)).Build()
 		require.NoError(t, err)
 		signed, err := jwt.Sign(unsigned, jwt.WithKey(jwa.HS256(), []byte(testSecret)))
 		require.NoError(t, err)
-		assert.ErrorContains(t, m.Verify(string(signed)), "no login fingerprint")
+		assert.ErrorContains(t, m.Verify(ctx, string(signed)), "no login fingerprint")
+	})
+
+	t.Run("no token id", func(t *testing.T) {
+		// A token without an ID could not be revoked, e.g. one issued before revocation existed.
+		unsigned, err := jwt.NewBuilder().Issuer(testIssuer).Subject("user").IssuedAt(now).Expiration(now.Add(time.Hour)).Claim(loginFingerprintClaim, m.fingerprint).Build()
+		require.NoError(t, err)
+		signed, err := jwt.Sign(unsigned, jwt.WithKey(jwa.HS256(), []byte(testSecret)))
+		require.NoError(t, err)
+		assert.Error(t, m.Verify(ctx, string(signed)))
 	})
 
 	t.Run("no exp", func(t *testing.T) {
@@ -114,11 +133,100 @@ func TestVerifyRejects(t *testing.T) {
 		require.NoError(t, err)
 		signed, err := jwt.Sign(unsigned, jwt.WithKey(jwa.HS256(), []byte(testSecret)))
 		require.NoError(t, err)
-		assert.Error(t, m.Verify(string(signed)))
+		assert.Error(t, m.Verify(ctx, string(signed)))
 	})
 
 	t.Run("garbage", func(t *testing.T) {
-		assert.Error(t, m.Verify(""))
-		assert.Error(t, m.Verify("not a token"))
+		assert.Error(t, m.Verify(ctx, ""))
+		assert.Error(t, m.Verify(ctx, "not a token"))
 	})
+}
+
+func TestRevoke(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	revocations := cache.NewMemoryCache()
+	m := newManagerWith(testAuth(), testIssuer, now, revocations)
+	token, _, err := m.Issue()
+	require.NoError(t, err)
+	// Issued in the same second for the same login: only its ID tells it apart from token.
+	other, _, err := m.Issue()
+	require.NoError(t, err)
+
+	require.NoError(t, m.Revoke(ctx, token))
+
+	assert.ErrorContains(t, m.Verify(ctx, token), "revoked")
+	assert.NoError(t, m.Verify(ctx, other), "revoking a token must not revoke the others")
+	replica := newManagerWith(testAuth(), testIssuer, now, revocations)
+	assert.ErrorContains(t, replica.Verify(ctx, token), "revoked", "another API replica sharing the list")
+	assert.NoError(t, m.Revoke(ctx, token), "revoking twice")
+}
+
+// recordingList is a revocation list that records the time to live of each entry, or fails.
+type recordingList struct {
+	ttls map[string]time.Duration
+	err  error
+}
+
+func newRecordingList() *recordingList {
+	return &recordingList{ttls: map[string]time.Duration{}}
+}
+
+func (l *recordingList) Set(_ context.Context, key string, _ any, ttl time.Duration) error {
+	if l.err != nil {
+		return l.err
+	}
+	l.ttls[key] = ttl
+	return nil
+}
+
+func (l *recordingList) Exists(_ context.Context, key string) bool {
+	_, ok := l.ttls[key]
+	return ok
+}
+
+func TestRevokeListsTheTokenUntilItExpires(t *testing.T) {
+	ctx := context.Background()
+	issuedAt := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	token, _, err := newManager(testAuth(), testIssuer, issuedAt).Issue()
+	require.NoError(t, err)
+
+	list := newRecordingList()
+	require.NoError(t, newManagerWith(testAuth(), testIssuer, issuedAt.Add(20*time.Minute), list).Revoke(ctx, token))
+
+	require.Len(t, list.ttls, 1)
+	for _, ttl := range list.ttls {
+		// The token expires at 11:00:00 and Verify accepts it until 11:00:30 (the clock skew it tolerates): 40m30s
+		// after the revocation at 10:20:00. The entry must stay at least that long, and then go.
+		assert.GreaterOrEqual(t, ttl, 40*time.Minute+30*time.Second)
+		assert.LessOrEqual(t, ttl, 42*time.Minute)
+	}
+}
+
+func TestRevokeIgnoresUnusableTokens(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	expired, _, err := newManager(testAuth(), testIssuer, now.Add(-2*time.Hour)).Issue()
+	require.NoError(t, err)
+	list := newRecordingList()
+	m := newManagerWith(testAuth(), testIssuer, now, list)
+
+	for name, token := range map[string]string{"expired": expired, "garbage": "not a token", "empty": ""} {
+		t.Run(name, func(t *testing.T) {
+			assert.NoError(t, m.Revoke(ctx, token))
+		})
+	}
+	assert.Empty(t, list.ttls, "a token Verify rejects anyway needs no entry")
+}
+
+func TestRevokeReportsListFailure(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	list := newRecordingList()
+	list.err = errors.New("cache unavailable")
+	m := newManagerWith(testAuth(), testIssuer, now, list)
+	token, _, err := m.Issue()
+	require.NoError(t, err)
+
+	assert.Error(t, m.Revoke(ctx, token))
 }

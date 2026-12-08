@@ -59,7 +59,7 @@ func authorized(ctx context.Context, r *http.Request, basicAllowed, bearerAllowe
 		if !bearerAllowed || tokens == nil {
 			return false
 		}
-		if err := tokens.Verify(token); err != nil {
+		if err := tokens.Verify(ctx, token); err != nil {
 			log.Debug(ctx, "api token rejected", "err", err)
 			return false
 		}

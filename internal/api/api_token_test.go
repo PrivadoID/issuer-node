@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,7 +72,7 @@ func TestAuthMiddleware_BearerToken(t *testing.T) {
 		Password:  "old-password",
 		JWTSecret: "0123456789abcdef0123456789abcdef",
 		TokenTTL:  time.Hour,
-	}, "https://testing.env").Issue()
+	}, "https://testing.env", cachex).Issue()
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -95,4 +96,87 @@ func TestAuthMiddleware_BearerToken(t *testing.T) {
 			assert.Equal(t, tc.httpCode, rr.Code)
 		})
 	}
+}
+
+func TestServer_RevokeAPIToken(t *testing.T) {
+	server := newTestServer(t, nil)
+	handler := getHandler(context.Background(), server)
+
+	send := func(t *testing.T, method, url, authorization, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req, err := http.NewRequest(method, url, strings.NewReader(body))
+		require.NoError(t, err)
+		if authorization != "" {
+			req.Header.Set("Authorization", authorization)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr
+	}
+	// useToken calls an endpoint that accepts API tokens and returns the status.
+	useToken := func(t *testing.T, token string) int {
+		t.Helper()
+		return send(t, http.MethodGet, "/v2/supported-networks", "Bearer "+token, "").Code
+	}
+	revoke := func(t *testing.T, authorization, token string) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(RevokeAPITokenRequest{Token: token})
+		require.NoError(t, err)
+		return send(t, http.MethodPost, "/v2/auth/token/revoke", authorization, string(body))
+	}
+	newToken := func(t *testing.T) string {
+		t.Helper()
+		token, _, err := testAPITokens().Issue()
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, useToken(t, token))
+		return token
+	}
+
+	t.Run("logout: a token revokes itself", func(t *testing.T) {
+		token := newToken(t)
+		other := newToken(t)
+
+		assert.Equal(t, http.StatusOK, revoke(t, "Bearer "+token, token).Code)
+
+		assert.Equal(t, http.StatusUnauthorized, useToken(t, token))
+		assert.Equal(t, http.StatusOK, useToken(t, other), "the other tokens stay valid")
+	})
+
+	t.Run("the login revokes a token", func(t *testing.T) {
+		token := newToken(t)
+
+		assert.Equal(t, http.StatusOK, revoke(t, "Basic "+basicAuth(authOk()), token).Code)
+
+		assert.Equal(t, http.StatusUnauthorized, useToken(t, token))
+	})
+
+	t.Run("an unusable token: nothing to revoke", func(t *testing.T) {
+		assert.Equal(t, http.StatusOK, revoke(t, "Basic "+basicAuth(authOk()), "garbage").Code)
+	})
+
+	t.Run("no auth", func(t *testing.T) {
+		token := newToken(t)
+
+		assert.Equal(t, http.StatusUnauthorized, revoke(t, "", token).Code)
+
+		assert.Equal(t, http.StatusOK, useToken(t, token))
+	})
+
+	t.Run("no token", func(t *testing.T) {
+		rr := send(t, http.MethodPost, "/v2/auth/token/revoke", "Basic "+basicAuth(authOk()), `{}`)
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+	})
+
+	t.Run("insecure mode revokes nothing", func(t *testing.T) {
+		resp, err := (&Server{}).RevokeAPIToken(context.Background(), RevokeAPITokenRequestObject{Body: &RevokeAPITokenJSONRequestBody{Token: "token"}})
+		require.NoError(t, err)
+		assert.IsType(t, RevokeAPIToken400JSONResponse{}, resp)
+	})
+}
+
+func basicAuth(user, password string) string {
+	req := http.Request{Header: http.Header{}}
+	req.SetBasicAuth(user, password)
+	return strings.TrimPrefix(req.Header.Get("Authorization"), "Basic ")
 }

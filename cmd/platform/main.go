@@ -59,14 +59,6 @@ func main() {
 		log.Error(ctx, "invalid API auth configuration", "err", err)
 		return
 	}
-	// apiTokens stays nil in insecure mode: the API needs no authentication and issues no tokens.
-	var apiTokens *apitoken.Manager
-	if cfg.HTTPBasicAuth.InsecureMode {
-		log.Warn(ctx, "ISSUER_INSECURE_MODE=true: the API has NO authentication. Anyone who can reach the API or the UI "+
-			"can create identities, issue and revoke credentials, and manage keys and payments. Public demos only.")
-	} else {
-		apiTokens = apitoken.New(cfg.HTTPBasicAuth, cfg.ServerUrl)
-	}
 
 	storage, err := db.NewStorage(cfg.Database.URL)
 	if err != nil {
@@ -79,6 +71,17 @@ func main() {
 		log.Error(ctx, "cannot initialize cache", "err", err)
 		return
 	}
+
+	// apiTokens stays nil in insecure mode: the API needs no authentication and issues no tokens.
+	var apiTokens *apitoken.Manager
+	if cfg.HTTPBasicAuth.InsecureMode {
+		log.Warn(ctx, "ISSUER_INSECURE_MODE=true: the API has NO authentication. Anyone who can reach the API or the UI "+
+			"can create identities, issue and revoke credentials, and manage keys and payments. Public demos only.")
+	} else {
+		// The cache keeps the revoked tokens: every API replica sees a revocation.
+		apiTokens = apitoken.New(cfg.HTTPBasicAuth, cfg.ServerUrl, cachex)
+	}
+
 	ps, err := pubsub.NewPubSub(ctx, *cfg)
 	if err != nil {
 		log.Error(ctx, "cannot initialize pubsub", "err", err)

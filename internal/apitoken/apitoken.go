@@ -1,10 +1,13 @@
 // Package apitoken issues and verifies API tokens: short-lived JWTs that the API accepts instead of its basic auth
 // login. POST /v2/auth/token exchanges the basic auth login for a token. The UI does that once, when the user logs in,
-// and from then on sends only the token, so the password does not stay in the browser.
+// and from then on sends only the token, so the password does not stay in the browser. POST /v2/auth/token/revoke
+// revokes a token before it expires: the UI does that when the user logs out.
 package apitoken
 
 import (
+	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -27,7 +30,18 @@ const (
 	loginFingerprintLength = 8
 	// acceptableSkew tolerates clock differences between API replicas when checking iat and exp.
 	acceptableSkew = 30 * time.Second
+	// revokedKeyPrefix namespaces the IDs of revoked tokens in the cache.
+	revokedKeyPrefix = "issuer-node:api-token-revoked:"
 )
+
+// RevocationList keeps the IDs of revoked tokens, each until the token would be rejected anyway. cache.Cache implements
+// it: with the redis or valkey cache provider, every API replica sees a revocation.
+type RevocationList interface {
+	// Set adds key, which then exists for ttl.
+	Set(ctx context.Context, key string, value any, ttl time.Duration) error
+	// Exists tells whether key was added and its ttl has not run out.
+	Exists(ctx context.Context, key string) bool
+}
 
 // Manager issues and verifies API tokens.
 type Manager struct {
@@ -36,19 +50,21 @@ type Manager struct {
 	subject     string
 	fingerprint string
 	ttl         time.Duration
+	revocations RevocationList
 	now         func() time.Time
 }
 
 // New returns a Manager for the basic auth login in auth. Tokens are signed with auth.JWTSecret (HS256) and are valid
 // for auth.TokenTTL. issuer is the API's server URL: a token issued by one deployment is rejected by another even if
-// both share the secret.
-func New(auth config.HTTPBasicAuth, issuer string) *Manager {
+// both share the secret. revocations keeps the revoked tokens: API replicas must share it.
+func New(auth config.HTTPBasicAuth, issuer string, revocations RevocationList) *Manager {
 	return &Manager{
 		key:         []byte(auth.JWTSecret),
 		issuer:      issuer,
 		subject:     auth.User,
 		fingerprint: loginFingerprint(auth.JWTSecret, auth.User, auth.Password),
 		ttl:         auth.TokenTTL,
+		revocations: revocations,
 		now:         time.Now,
 	}
 }
@@ -61,6 +77,8 @@ func (m *Manager) Issue() (string, time.Time, error) {
 	token, err := jwt.NewBuilder().
 		Issuer(m.issuer).
 		Subject(m.subject).
+		// The ID is what Revoke lists: it tells apart tokens issued in the same second.
+		JwtID(rand.Text()).
 		IssuedAt(now).
 		Expiration(expiresAt).
 		Claim(loginFingerprintClaim, m.fingerprint).
@@ -76,29 +94,69 @@ func (m *Manager) Issue() (string, time.Time, error) {
 }
 
 // Verify returns an error unless token was issued by this Manager and is still valid: signed with its secret using
-// HS256 (whatever alg the token's header names), issued by its issuer, not expired, and for the current basic auth
-// login.
-func (m *Manager) Verify(token string) error {
+// HS256 (whatever alg the token's header names), issued by its issuer, not expired, for the current basic auth login,
+// and not revoked.
+//
+// A revoked token passes while the cache is unreachable: cache.Cache reports a failed lookup as a missing key.
+func (m *Manager) Verify(ctx context.Context, token string) error {
+	id, _, err := m.parse(token)
+	if err != nil {
+		return err
+	}
+	if m.revocations.Exists(ctx, revokedKey(id)) {
+		return errors.New("invalid api token: revoked")
+	}
+	return nil
+}
+
+// Revoke makes Verify reject token from now on, on every API replica that shares the revocation list. The token stays
+// on the list until Verify would reject it anyway, then it drops off. A token that Verify rejects already, such as an
+// expired one, needs no entry: Revoke does nothing for it.
+func (m *Manager) Revoke(ctx context.Context, token string) error {
+	id, expiresAt, err := m.parse(token)
+	if err != nil {
+		return nil
+	}
+	// Verify accepts the token until expiresAt plus acceptableSkew by the clock of the replica that checks it, and the
+	// replicas' clocks may differ by up to acceptableSkew: keep the entry that much longer again. parse has checked
+	// that the token has not expired, so ttl is at least acceptableSkew.
+	ttl := expiresAt.Add(2 * acceptableSkew).Sub(m.now())
+	if err := m.revocations.Set(ctx, revokedKey(id), true, ttl); err != nil {
+		return fmt.Errorf("revoking api token: %w", err)
+	}
+	return nil
+}
+
+// parse returns the ID and the expiry of token, or an error unless Verify would accept it, revocation apart.
+func (m *Manager) parse(token string) (string, time.Time, error) {
 	parsed, err := jwt.ParseString(token,
 		jwt.WithKey(jwa.HS256(), m.key),
 		jwt.WithValidate(true),
 		jwt.WithIssuer(m.issuer),
+		jwt.WithRequiredClaim(jwt.JwtIDKey),
 		jwt.WithRequiredClaim(jwt.IssuedAtKey),
 		jwt.WithRequiredClaim(jwt.ExpirationKey),
 		jwt.WithAcceptableSkew(acceptableSkew),
 		jwt.WithClock(jwt.ClockFunc(m.now)),
 	)
 	if err != nil {
-		return fmt.Errorf("invalid api token: %w", err)
+		return "", time.Time{}, fmt.Errorf("invalid api token: %w", err)
 	}
 	var fingerprint string
 	if err := parsed.Get(loginFingerprintClaim, &fingerprint); err != nil {
-		return fmt.Errorf("invalid api token: no login fingerprint: %w", err)
+		return "", time.Time{}, fmt.Errorf("invalid api token: no login fingerprint: %w", err)
 	}
 	if subtle.ConstantTimeCompare([]byte(fingerprint), []byte(m.fingerprint)) != 1 {
-		return errors.New("invalid api token: issued for another login")
+		return "", time.Time{}, errors.New("invalid api token: issued for another login")
 	}
-	return nil
+	// Both are there: the parse options require them.
+	id, _ := parsed.JwtID()
+	expiresAt, _ := parsed.Expiration()
+	return id, expiresAt, nil
+}
+
+func revokedKey(id string) string {
+	return revokedKeyPrefix + id
 }
 
 // loginFingerprint is keyed with the secret because anyone holding a token can read its claims: a plain hash of the

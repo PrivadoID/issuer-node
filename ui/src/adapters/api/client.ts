@@ -6,8 +6,9 @@ import axios, { isAxiosError } from "axios";
 export const apiClient = axios.create();
 
 // The authorization is "Bearer <API token>" (see createApiToken in src/adapters/api/auth.ts), never the API password.
-// It is kept in sessionStorage: it survives a page reload and is gone when the user logs out or closes the tab. The
-// token expires after ISSUER_API_AUTH_TOKEN_TTL; then the API rejects it and the UI asks for the login again.
+// It is kept in sessionStorage: it survives a page reload and is gone when the user logs out or closes the tab. Logging
+// out also revokes the token on the API (see revokeApiToken). The token expires after ISSUER_API_AUTH_TOKEN_TTL; then
+// the API rejects it and the UI asks for the login again.
 const AUTHORIZATION_STORAGE_KEY = "apiAuthorization";
 
 function readStoredAuthorization(): string | null {
@@ -21,6 +22,10 @@ function readStoredAuthorization(): string | null {
 let authorization = readStoredAuthorization();
 
 const unauthorizedListeners = new Set<() => void>();
+
+export function getAuthorization() {
+  return authorization;
+}
 
 export function hasAuthorization() {
   return authorization !== null;

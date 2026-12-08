@@ -158,7 +158,8 @@ func authOk() (string, string) {
 	return "user", "password"
 }
 
-// testAPITokens issues and verifies API tokens for the authOk login.
+// testAPITokens issues and verifies API tokens for the authOk login. All share the revocation list, as API replicas
+// share the cache.
 func testAPITokens() *apitoken.Manager {
 	usr, pass := authOk()
 	return apitoken.New(config.HTTPBasicAuth{
@@ -166,7 +167,7 @@ func testAPITokens() *apitoken.Manager {
 		Password:  pass,
 		JWTSecret: "0123456789abcdef0123456789abcdef",
 		TokenTTL:  time.Hour,
-	}, "https://testing.env")
+	}, "https://testing.env", cachex)
 }
 
 func authWrong() (string, string) {
