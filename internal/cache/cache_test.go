@@ -10,8 +10,20 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/polygonid/sh-id-platform/internal/config"
 	"github.com/polygonid/sh-id-platform/internal/redis"
 )
+
+// An unknown provider used to give a nil cache, which panicked on first use: the services must not start with it.
+func TestNewCacheClientRejectsAnUnknownProvider(t *testing.T) {
+	for _, provider := range []string{"Redis", "memory", ""} {
+		t.Run(provider, func(t *testing.T) {
+			c, err := NewCacheClient(context.Background(), config.Configuration{Cache: config.Cache{Provider: provider}})
+			assert.ErrorContains(t, err, "unknown ISSUER_CACHE_PROVIDER")
+			assert.Nil(t, c)
+		})
+	}
+}
 
 // Exists must tell a missing key from a lookup that failed: the API token revocation list fails closed on the latter.
 func TestExists(t *testing.T) {

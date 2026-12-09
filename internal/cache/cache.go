@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -46,7 +47,8 @@ func NewCacheClient(ctx context.Context, cfg config.Configuration) (Cache, error
 			return nil, err
 		}
 		cachex = NewValKeyCache(client)
-
+	} else {
+		return nil, fmt.Errorf("unknown ISSUER_CACHE_PROVIDER %q: must be %q or %q", cfg.Cache.Provider, config.CacheProviderRedis, config.CacheProviderValKey)
 	}
 
 	return cachex, nil
