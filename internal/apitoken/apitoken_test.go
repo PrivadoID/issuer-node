@@ -143,11 +143,12 @@ func TestVerifyRejects(t *testing.T) {
 	})
 
 	t.Run("no exp", func(t *testing.T) {
-		unsigned, err := jwt.NewBuilder().Issuer(testIssuer).IssuedAt(now).Claim(loginFingerprintClaim, m.fingerprint).Build()
+		// Every other claim is there: the token is rejected for its missing exp alone.
+		unsigned, err := jwt.NewBuilder().Issuer(testIssuer).Subject("user").JwtID("id").IssuedAt(now).Claim(loginFingerprintClaim, m.fingerprint).Build()
 		require.NoError(t, err)
 		signed, err := jwt.Sign(unsigned, jwt.WithKey(jwa.HS256(), []byte(testSecret)))
 		require.NoError(t, err)
-		assert.Error(t, m.Verify(ctx, string(signed)))
+		assert.ErrorContains(t, m.Verify(ctx, string(signed)), `"exp"`)
 	})
 
 	t.Run("garbage", func(t *testing.T) {
