@@ -123,6 +123,7 @@ func TestLoad(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "https://issuer-node.privado.id/issuer", cfg.ServerUrl)
 	assert.Equal(t, 3001, cfg.ServerPort)
+	assert.Equal(t, int64(5<<20), cfg.ServerMaxRequestBodySize, "5 MiB by default")
 	assert.Equal(t, "pbkey", cfg.PublishingKeyPath)
 	assert.Equal(t, time.Duration(60000000000), cfg.OnChainCheckStatusFrequency)
 	assert.Equal(t, "postgres://polygonid:polygonid@localhost:5432/platformid?sslmode=disable", cfg.Database.URL)
@@ -152,6 +153,22 @@ func TestLoad(t *testing.T) {
 	assert.Equal(t, "redis", cfg.Cache.Provider)
 	assert.True(t, *cfg.MediaTypeManager.Enabled)
 	assert.False(t, cfg.HTTPBasicAuth.InsecureMode)
+}
+
+func TestLoadServerMaxRequestBodySize(t *testing.T) {
+	loadEnvironmentVariables(t, initVariables(t))
+	t.Setenv("ISSUER_SERVER_MAX_REQUEST_BODY_SIZE", "1024")
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, int64(1024), cfg.ServerMaxRequestBodySize)
+
+	for _, value := range []string{"0", "-1", "5MB"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("ISSUER_SERVER_MAX_REQUEST_BODY_SIZE", value)
+			_, err := Load()
+			assert.Error(t, err)
+		})
+	}
 }
 
 func TestLoadInsecureMode(t *testing.T) {

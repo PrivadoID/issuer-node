@@ -223,6 +223,7 @@ func main() {
 		chiMiddleware.Recoverer,
 		corsMiddleware.Handler,
 		chiMiddleware.NoCache,
+		chiMiddleware.RequestSize(cfg.ServerMaxRequestBodySize),
 	)
 
 	api.HandlerWithOptions(
