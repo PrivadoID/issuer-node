@@ -70,6 +70,20 @@ func TestVerifyExpiry(t *testing.T) {
 	assert.Error(t, newManager(testAuth(), testIssuer, issuedAt.Add(-time.Hour)).Verify(ctx, token))
 }
 
+// The replica that verifies a token may not be the one that issued it, and their clocks may differ by up to
+// acceptableSkew. jwx rejects a token exactly at the edge of the skew, hence the second inside it.
+func TestVerifyToleratesClockSkew(t *testing.T) {
+	ctx := context.Background()
+	issuedAt := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	token, expiresAt, err := newManager(testAuth(), testIssuer, issuedAt).Issue()
+	require.NoError(t, err)
+
+	// A replica whose clock is behind sees the token issued in the future.
+	assert.NoError(t, newManager(testAuth(), testIssuer, issuedAt.Add(-acceptableSkew+time.Second)).Verify(ctx, token))
+	// A replica whose clock is ahead sees the token just expired.
+	assert.NoError(t, newManager(testAuth(), testIssuer, expiresAt.Add(acceptableSkew-time.Second)).Verify(ctx, token))
+}
+
 func TestVerifyRejects(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
@@ -200,6 +214,27 @@ func TestRevokeListsTheTokenUntilItExpires(t *testing.T) {
 		// after the revocation at 10:20:00. The entry must stay at least that long, and then go.
 		assert.GreaterOrEqual(t, ttl, 40*time.Minute+30*time.Second)
 		assert.LessOrEqual(t, ttl, 42*time.Minute)
+	}
+}
+
+// The entry is counted down from the clock of the replica that revokes the token, while another replica, whose clock
+// is up to acceptableSkew behind, may check the token. When the entry goes, that replica must already reject the
+// token as expired: otherwise the revoked token works again until it expires there.
+func TestRevokeOutlivesLaggingReplica(t *testing.T) {
+	ctx := context.Background()
+	issuedAt := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	token, _, err := newManager(testAuth(), testIssuer, issuedAt).Issue()
+	require.NoError(t, err)
+
+	revokedAt := issuedAt.Add(20 * time.Minute)
+	list := newRecordingList()
+	require.NoError(t, newManagerWith(testAuth(), testIssuer, revokedAt, list).Revoke(ctx, token))
+
+	require.Len(t, list.ttls, 1)
+	for _, ttl := range list.ttls {
+		// The lagging replica's clock when the entry goes. Its own empty list: only the expiry can reject the token.
+		lagging := newManager(testAuth(), testIssuer, revokedAt.Add(ttl).Add(-acceptableSkew))
+		assert.Error(t, lagging.Verify(ctx, token))
 	}
 }
 

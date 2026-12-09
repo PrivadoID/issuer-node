@@ -30,6 +30,10 @@ const (
 	loginFingerprintLength = 8
 	// acceptableSkew tolerates clock differences between API replicas when checking iat and exp.
 	acceptableSkew = 30 * time.Second
+	// revocationMargin is how long a revoked token stays on the revocation list after it expires. Verify accepts the
+	// token until its exp plus acceptableSkew by the clock of the replica that checks it, and that clock may be up to
+	// acceptableSkew behind the one of the replica that revokes the token.
+	revocationMargin = 2 * acceptableSkew
 	// revokedKeyPrefix namespaces the IDs of revoked tokens in the cache.
 	revokedKeyPrefix = "issuer-node:api-token-revoked:"
 )
@@ -117,10 +121,8 @@ func (m *Manager) Revoke(ctx context.Context, token string) error {
 	if err != nil {
 		return nil
 	}
-	// Verify accepts the token until expiresAt plus acceptableSkew by the clock of the replica that checks it, and the
-	// replicas' clocks may differ by up to acceptableSkew: keep the entry that much longer again. parse has checked
-	// that the token has not expired, so ttl is at least acceptableSkew.
-	ttl := expiresAt.Add(2 * acceptableSkew).Sub(m.now())
+	// parse has checked that the token has not expired, so ttl is at least revocationMargin - acceptableSkew: positive.
+	ttl := expiresAt.Add(revocationMargin).Sub(m.now())
 	if err := m.revocations.Set(ctx, revokedKey(id), true, ttl); err != nil {
 		return fmt.Errorf("revoking api token: %w", err)
 	}
