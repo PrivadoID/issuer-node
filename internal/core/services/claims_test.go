@@ -69,6 +69,10 @@ func TestSaveCredential(t *testing.T) {
 		assert.NotNil(t, credential.EncryptedData)
 		assert.Equal(t, pgtype.Null, credential.Data.Status)
 		assert.NotEqual(t, pgtype.Null, credential.SignatureProof.Status)
+
+		encryptedData, err := credential.GetEncryptedDataAsMap()
+		assert.NoError(t, err)
+		assert.Equal(t, encryptedKey["kid"], encryptedData.Header["kid"])
 	})
 
 	t.Run("reject encryption key without kid", func(t *testing.T) {
