@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type envVarsT map[string]string
@@ -122,6 +123,7 @@ func TestLoad(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "https://issuer-node.privado.id/issuer", cfg.ServerUrl)
 	assert.Equal(t, 3001, cfg.ServerPort)
+	assert.Equal(t, int64(5<<20), cfg.ServerMaxRequestBodySize, "5 MiB by default")
 	assert.Equal(t, "pbkey", cfg.PublishingKeyPath)
 	assert.Equal(t, time.Duration(60000000000), cfg.OnChainCheckStatusFrequency)
 	assert.Equal(t, "postgres://polygonid:polygonid@localhost:5432/platformid?sslmode=disable", cfg.Database.URL)
@@ -129,6 +131,8 @@ func TestLoad(t *testing.T) {
 	assert.Equal(t, 1, cfg.Log.Mode)
 	assert.Equal(t, "user-issuer", cfg.HTTPBasicAuth.User)
 	assert.Equal(t, "password-issuer", cfg.HTTPBasicAuth.Password)
+	assert.Equal(t, "0123456789abcdef0123456789abcdef", cfg.HTTPBasicAuth.JWTSecret)
+	assert.Equal(t, 90*time.Minute, cfg.HTTPBasicAuth.TokenTTL)
 	assert.Equal(t, "https://gateway.pinata.cloud", cfg.IPFS.GatewayURL)
 	assert.Equal(t, "https://vault.privado.id", cfg.KeyStore.Address)
 	assert.Equal(t, "iden3", cfg.KeyStore.PluginIden3MountPath)
@@ -148,6 +152,64 @@ func TestLoad(t *testing.T) {
 	assert.Equal(t, "redis://@localhost:6379/1", cfg.Cache.Url)
 	assert.Equal(t, "redis", cfg.Cache.Provider)
 	assert.True(t, *cfg.MediaTypeManager.Enabled)
+	assert.False(t, cfg.HTTPBasicAuth.InsecureMode)
+}
+
+func TestLoadServerMaxRequestBodySize(t *testing.T) {
+	loadEnvironmentVariables(t, initVariables(t))
+	t.Setenv("ISSUER_SERVER_MAX_REQUEST_BODY_SIZE", "1024")
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, int64(1024), cfg.ServerMaxRequestBodySize)
+
+	for _, value := range []string{"0", "-1", "5MB"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("ISSUER_SERVER_MAX_REQUEST_BODY_SIZE", value)
+			_, err := Load()
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestLoadInsecureMode(t *testing.T) {
+	loadEnvironmentVariables(t, initVariables(t))
+	t.Setenv("ISSUER_INSECURE_MODE", "true")
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.True(t, cfg.HTTPBasicAuth.InsecureMode)
+}
+
+func TestHTTPBasicAuth_Validate(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef" // 32 bytes
+	for _, tc := range []struct {
+		name    string
+		auth    HTTPBasicAuth
+		wantErr string
+	}{
+		{name: "secure, all set", auth: HTTPBasicAuth{User: "user", Password: "pass", JWTSecret: secret, TokenTTL: time.Hour}},
+		{name: "secure, user missing", auth: HTTPBasicAuth{Password: "pass", JWTSecret: secret, TokenTTL: time.Hour}, wantErr: "ISSUER_API_AUTH_USER must be set"},
+		{name: "secure, password missing", auth: HTTPBasicAuth{User: "user", JWTSecret: secret, TokenTTL: time.Hour}, wantErr: "ISSUER_API_AUTH_PASSWORD must be set"},
+		{name: "secure, secret missing", auth: HTTPBasicAuth{User: "user", Password: "pass", TokenTTL: time.Hour}, wantErr: "ISSUER_API_AUTH_JWT_SECRET must be set"},
+		{name: "secure, all missing", auth: HTTPBasicAuth{TokenTTL: time.Hour}, wantErr: "ISSUER_API_AUTH_USER, ISSUER_API_AUTH_PASSWORD, ISSUER_API_AUTH_JWT_SECRET must be set"},
+		{name: "secure, secret too short", auth: HTTPBasicAuth{User: "user", Password: "pass", JWTSecret: secret[1:], TokenTTL: time.Hour}, wantErr: "ISSUER_API_AUTH_JWT_SECRET must be at least 32 bytes long"},
+		{name: "secure, zero ttl", auth: HTTPBasicAuth{User: "user", Password: "pass", JWTSecret: secret}, wantErr: "ISSUER_API_AUTH_TOKEN_TTL must be positive"},
+		{name: "secure, negative ttl", auth: HTTPBasicAuth{User: "user", Password: "pass", JWTSecret: secret, TokenTTL: -time.Hour}, wantErr: "ISSUER_API_AUTH_TOKEN_TTL must be positive"},
+		{name: "insecure, all empty", auth: HTTPBasicAuth{InsecureMode: true, TokenTTL: time.Hour}},
+		{name: "insecure, user set", auth: HTTPBasicAuth{InsecureMode: true, User: "user"}, wantErr: "ISSUER_API_AUTH_USER must be empty"},
+		{name: "insecure, password set", auth: HTTPBasicAuth{InsecureMode: true, Password: "pass"}, wantErr: "ISSUER_API_AUTH_PASSWORD must be empty"},
+		{name: "insecure, secret set", auth: HTTPBasicAuth{InsecureMode: true, JWTSecret: secret}, wantErr: "ISSUER_API_AUTH_JWT_SECRET must be empty"},
+		{name: "insecure, user and password set", auth: HTTPBasicAuth{InsecureMode: true, User: "user", Password: "pass"}, wantErr: "ISSUER_API_AUTH_USER, ISSUER_API_AUTH_PASSWORD must be empty"},
+		{name: "insecure, all set", auth: HTTPBasicAuth{InsecureMode: true, User: "user", Password: "pass", JWTSecret: secret}, wantErr: "ISSUER_API_AUTH_USER, ISSUER_API_AUTH_PASSWORD, ISSUER_API_AUTH_JWT_SECRET must be empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.auth.Validate()
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }
 
 func TestLoadKmsProviders(t *testing.T) {
@@ -254,6 +316,8 @@ func initVariables(t *testing.T) envVarsT {
 		"ISSUER_LOG_MODE":                             "1",
 		"ISSUER_API_AUTH_USER":                        "user-issuer",
 		"ISSUER_API_AUTH_PASSWORD":                    "password-issuer",
+		"ISSUER_API_AUTH_JWT_SECRET":                  "0123456789abcdef0123456789abcdef",
+		"ISSUER_API_AUTH_TOKEN_TTL":                   "90m",
 		"ISSUER_IPFS_GATEWAY_URL":                     "https://gateway.pinata.cloud",
 		"ISSUER_KEY_STORE_ADDRESS":                    "https://vault.privado.id",
 		"ISSUER_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH":    "iden3",

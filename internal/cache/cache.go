@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -22,8 +23,9 @@ type Cache interface {
 	Set(ctx context.Context, key string, value any, ttl time.Duration) error
 	// Get searches for a non expired entry in the cache and returns the result in the value variable sent as reference and a found parameter. You should only trust the returned value if f is true
 	Get(ctx context.Context, key string, value any) bool
-	// Exists tells whether a key exists in the cache with a valid ttl
-	Exists(ctx context.Context, key string) bool
+	// Exists tells whether a key exists in the cache with a valid ttl. It returns an error when the cache can not tell,
+	// e.g. because it is unreachable or ctx is done: then the key may exist.
+	Exists(ctx context.Context, key string) (bool, error)
 	// Delete removes an entry from the cache.
 	Delete(ctx context.Context, key string) error
 }
@@ -45,7 +47,8 @@ func NewCacheClient(ctx context.Context, cfg config.Configuration) (Cache, error
 			return nil, err
 		}
 		cachex = NewValKeyCache(client)
-
+	} else {
+		return nil, fmt.Errorf("unknown ISSUER_CACHE_PROVIDER %q: must be %q or %q", cfg.Cache.Provider, config.CacheProviderRedis, config.CacheProviderValKey)
 	}
 
 	return cachex, nil

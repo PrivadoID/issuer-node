@@ -1,8 +1,8 @@
-import axios from "axios";
 import { z } from "zod";
 
 import { Response, buildErrorResponse, buildSuccessResponse } from "src/adapters";
-import { ID, IDParser, Message, buildAuthorizationHeader, messageParser } from "src/adapters/api";
+import { ID, IDParser, Message, messageParser } from "src/adapters/api";
+import { apiClient } from "src/adapters/api/client";
 import {
   datetimeParser,
   getListParser,
@@ -97,11 +97,8 @@ export async function getPaymentOptions({
   signal?: AbortSignal;
 }): Promise<Response<Resource<PaymentOption>>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       params: new URLSearchParams({
         ...(maxResults !== undefined ? { max_results: maxResults.toString() } : {}),
@@ -128,12 +125,9 @@ export async function createPaymentOption({
   payload: UpsertPaymentOption;
 }): Promise<Response<ID>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
       data: payload,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "POST",
       url: `${API_VERSION}/identities/${identifier}/payment/options`,
     });
@@ -155,12 +149,9 @@ export async function updatePaymentOption({
   paymentOptionID: string;
 }) {
   try {
-    await axios({
+    await apiClient({
       baseURL: env.api.url,
       data: payload,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "PATCH",
       url: `${API_VERSION}/identities/${identifier}/payment/options/${paymentOptionID}`,
     });
@@ -183,11 +174,8 @@ export async function getPaymentOption({
   signal?: AbortSignal;
 }): Promise<Response<PaymentOption>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/identities/${identifier}/payment/options/${paymentOptionID}`,
@@ -208,11 +196,8 @@ export async function deletePaymentOption({
   paymentOptionID: string;
 }): Promise<Response<Message>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "DELETE",
       url: `${API_VERSION}/identities/${identifier}/payment/options/${paymentOptionID}`,
     });
@@ -230,11 +215,8 @@ export async function getPaymentConfigurations({
   signal?: AbortSignal;
 }): Promise<Response<PaymentConfigurations>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/payment/settings`,
@@ -255,11 +237,8 @@ export async function getPaymentRequests({
   signal?: AbortSignal;
 }): Promise<Response<List<PaymentRequest>>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/identities/${identifier}/payment-request`,
@@ -282,11 +261,8 @@ export async function getPaymentRequest({
   signal?: AbortSignal;
 }): Promise<Response<PaymentRequest>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/identities/${identifier}/payment-request/${paymentRequestID}`,
