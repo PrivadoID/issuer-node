@@ -19,8 +19,8 @@ func (n *NullCache) Get(_ context.Context, _ string) (any, bool) {
 }
 
 // Exists returns it doesn't exists
-func (n *NullCache) Exists(_ context.Context, _ string) bool {
-	return false
+func (n *NullCache) Exists(_ context.Context, _ string) (bool, error) {
+	return false, nil
 }
 
 // Delete does nothing

@@ -42,10 +42,10 @@ func (m *memory) Get(_ context.Context, key string, value any) bool {
 	return false
 }
 
-// Exists returns true if the key exists in the cache
-func (m *memory) Exists(_ context.Context, key string) bool {
+// Exists returns true if the key exists in the cache. It never fails.
+func (m *memory) Exists(_ context.Context, key string) (bool, error) {
 	_, found := m.c.Get(key)
-	return found
+	return found, nil
 }
 
 // Delete removes and entry from the cache

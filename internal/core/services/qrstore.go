@@ -67,7 +67,8 @@ func (s *QrStoreService) newID(ctx context.Context) uuid.UUID {
 	defer s.mx.Unlock()
 	for {
 		id := uuid.New()
-		if !s.store.Exists(ctx, s.key(id)) {
+		// When the cache can not tell, take the ID anyway, as before: a UUID collision is practically impossible.
+		if exists, err := s.store.Exists(ctx, s.key(id)); err != nil || !exists {
 			return id
 		}
 	}

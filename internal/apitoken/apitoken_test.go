@@ -143,11 +143,12 @@ func TestVerifyRejects(t *testing.T) {
 	})
 
 	t.Run("no exp", func(t *testing.T) {
-		unsigned, err := jwt.NewBuilder().Issuer(testIssuer).IssuedAt(now).Claim(loginFingerprintClaim, m.fingerprint).Build()
+		// Every other claim is there: the token is rejected for its missing exp alone.
+		unsigned, err := jwt.NewBuilder().Issuer(testIssuer).Subject("user").JwtID("id").IssuedAt(now).Claim(loginFingerprintClaim, m.fingerprint).Build()
 		require.NoError(t, err)
 		signed, err := jwt.Sign(unsigned, jwt.WithKey(jwa.HS256(), []byte(testSecret)))
 		require.NoError(t, err)
-		assert.Error(t, m.Verify(ctx, string(signed)))
+		assert.ErrorContains(t, m.Verify(ctx, string(signed)), `"exp"`)
 	})
 
 	t.Run("garbage", func(t *testing.T) {
@@ -194,9 +195,41 @@ func (l *recordingList) Set(_ context.Context, key string, _ any, ttl time.Durat
 	return nil
 }
 
-func (l *recordingList) Exists(_ context.Context, key string) bool {
+// Exists fails on a done context, as go-redis and valkey-go do.
+func (l *recordingList) Exists(ctx context.Context, key string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if l.err != nil {
+		return false, l.err
+	}
 	_, ok := l.ttls[key]
-	return ok
+	return ok, nil
+}
+
+// A lookup that fails must not count as "not revoked": the token is rejected with the list's error.
+func TestVerifyFailsClosedWhenTheListFails(t *testing.T) {
+	ctx := context.Background()
+	list := newRecordingList()
+	m := newManagerWith(testAuth(), testIssuer, time.Now(), list)
+	token, _, err := m.Issue()
+	require.NoError(t, err)
+
+	list.err = errors.New("cache unavailable")
+	assert.ErrorIs(t, m.Verify(ctx, token), list.err)
+}
+
+// A client that cancels its request makes the revocation lookup fail: a revoked token must not pass then.
+func TestVerifyRejectsARevokedTokenOfACancelledRequest(t *testing.T) {
+	list := newRecordingList()
+	m := newManagerWith(testAuth(), testIssuer, time.Now(), list)
+	token, _, err := m.Issue()
+	require.NoError(t, err)
+	require.NoError(t, m.Revoke(context.Background(), token))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.ErrorIs(t, m.Verify(ctx, token), context.Canceled)
 }
 
 func TestRevokeListsTheTokenUntilItExpires(t *testing.T) {

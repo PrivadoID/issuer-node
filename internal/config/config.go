@@ -45,6 +45,7 @@ const (
 type Configuration struct {
 	ServerUrl                   string        `env:"ISSUER_SERVER_URL" envDefault:"http://localhost"`
 	ServerPort                  int           `env:"ISSUER_SERVER_PORT" envDefault:"3001"`
+	ServerMaxRequestBodySize    int64         `env:"ISSUER_SERVER_MAX_REQUEST_BODY_SIZE" envDefault:"5242880"` // bytes, 5 MiB
 	PublishingKeyPath           string        `env:"ISSUER_PUBLISH_KEY_PATH" envDefault:"pbkey"`
 	SchemaCache                 bool          `env:"ISSUER_SCHEMA_CACHE" envDefault:"false"`
 	OnChainCheckStatusFrequency time.Duration `env:"ISSUER_ONCHAIN_CHECK_STATUS_FREQUENCY"`
@@ -269,6 +270,9 @@ func (c *Configuration) sanitize(ctx context.Context) error {
 		return fmt.Errorf("serverUrl is not a valid URL <%s>: %w", c.ServerUrl, err)
 	}
 	c.ServerUrl = sUrl
+	if c.ServerMaxRequestBodySize <= 0 {
+		return fmt.Errorf("ISSUER_SERVER_MAX_REQUEST_BODY_SIZE must be a positive number of bytes, got %d", c.ServerMaxRequestBodySize)
+	}
 	if c.KeyStore.Token == "" && !c.KeyStore.VaultUserPassAuthEnabled {
 		log.Error(ctx, "a vault token must be provided or vault userpass auth must be enabled", "vaultUserPassAuthEnabled", c.KeyStore.VaultUserPassAuthEnabled)
 		return fmt.Errorf("a vault token must be provided or vault userpass auth must be enabled")
