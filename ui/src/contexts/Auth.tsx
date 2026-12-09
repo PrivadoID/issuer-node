@@ -9,8 +9,13 @@ import {
   useState,
 } from "react";
 
-import { checkApiAccess, isUnauthorizedError } from "src/adapters/api/auth";
-import { hasAuthorization, onUnauthorized, setAuthorization } from "src/adapters/api/client";
+import { checkApiAccess, isUnauthorizedError, revokeApiToken } from "src/adapters/api/auth";
+import {
+  getAuthorization,
+  hasAuthorization,
+  onUnauthorized,
+  setAuthorization,
+} from "src/adapters/api/client";
 import { ErrorResult } from "src/components/shared/ErrorResult";
 import { LoadingResult } from "src/components/shared/LoadingResult";
 import { Login, LoginModal } from "src/components/shared/Login";
@@ -90,9 +95,17 @@ export function AuthProvider(props: PropsWithChildren) {
   }, []);
 
   const logout = useCallback(() => {
+    const authorization = getAuthorization();
+
+    // Dropped before the revocation is sent: if the API rejects the token, e.g. because it has just expired, the
+    // client then does not take it for the session expiring.
     setAuthorization(null);
+    if (authorization !== null) {
+      // Best effort: a token that could not be revoked still expires after ISSUER_API_AUTH_TOKEN_TTL.
+      void revokeApiToken({ authorization, env });
+    }
     void checkAccess();
-  }, [checkAccess]);
+  }, [checkAccess, env]);
 
   const isLoggedIn = authStatus.status === "logged-in" || authStatus.status === "session-expired";
 

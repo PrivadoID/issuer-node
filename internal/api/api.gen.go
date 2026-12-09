@@ -735,6 +735,12 @@ type RevocationStatusResponse struct {
 	} `json:"mtp"`
 }
 
+// RevokeAPITokenRequest defines model for RevokeAPITokenRequest.
+type RevokeAPITokenRequest struct {
+	// Token The API token to revoke.
+	Token string `json:"token"`
+}
+
 // RevokeClaimResponse defines model for RevokeClaimResponse.
 type RevokeClaimResponse struct {
 	Message string `json:"message"`
@@ -1088,6 +1094,9 @@ type AgentV1TextRequestBody = AgentV1TextBody
 // AgentTextRequestBody defines body for Agent for text/plain ContentType.
 type AgentTextRequestBody = AgentTextBody
 
+// RevokeAPITokenJSONRequestBody defines body for RevokeAPIToken for application/json ContentType.
+type RevokeAPITokenJSONRequestBody = RevokeAPITokenRequest
+
 // AuthCallbackTextRequestBody defines body for AuthCallback for text/plain ContentType.
 type AuthCallbackTextRequestBody = AuthCallbackTextBody
 
@@ -1162,6 +1171,9 @@ type ServerInterface interface {
 	// Create API Token
 	// (POST /v2/auth/token)
 	CreateAPIToken(w http.ResponseWriter, r *http.Request)
+	// Revoke API Token
+	// (POST /v2/auth/token/revoke)
+	RevokeAPIToken(w http.ResponseWriter, r *http.Request)
 	// Authentication Callback
 	// (POST /v2/authentication/callback)
 	AuthCallback(w http.ResponseWriter, r *http.Request, params AuthCallbackParams)
@@ -1375,6 +1387,12 @@ func (_ Unimplemented) Agent(w http.ResponseWriter, r *http.Request) {
 // Create API Token
 // (POST /v2/auth/token)
 func (_ Unimplemented) CreateAPIToken(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Revoke API Token
+// (POST /v2/auth/token/revoke)
+func (_ Unimplemented) RevokeAPIToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1834,6 +1852,28 @@ func (siw *ServerInterfaceWrapper) CreateAPIToken(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateAPIToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeAPIToken operation middleware
+func (siw *ServerInterfaceWrapper) RevokeAPIToken(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BasicAuthScopes, []string{})
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeAPIToken(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4446,6 +4486,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/v2/auth/token", wrapper.CreateAPIToken)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v2/auth/token/revoke", wrapper.RevokeAPIToken)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v2/authentication/callback", wrapper.AuthCallback)
 	})
 	r.Group(func(r chi.Router) {
@@ -4819,6 +4862,50 @@ func (response CreateAPIToken401JSONResponse) VisitCreateAPITokenResponse(w http
 type CreateAPIToken500JSONResponse struct{ N500JSONResponse }
 
 func (response CreateAPIToken500JSONResponse) VisitCreateAPITokenResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RevokeAPITokenRequestObject struct {
+	Body *RevokeAPITokenJSONRequestBody
+}
+
+type RevokeAPITokenResponseObject interface {
+	VisitRevokeAPITokenResponse(w http.ResponseWriter) error
+}
+
+type RevokeAPIToken200JSONResponse GenericMessage
+
+func (response RevokeAPIToken200JSONResponse) VisitRevokeAPITokenResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RevokeAPIToken400JSONResponse struct{ N400JSONResponse }
+
+func (response RevokeAPIToken400JSONResponse) VisitRevokeAPITokenResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RevokeAPIToken401JSONResponse struct{ N401JSONResponse }
+
+func (response RevokeAPIToken401JSONResponse) VisitRevokeAPITokenResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+type RevokeAPIToken500JSONResponse struct{ N500JSONResponse }
+
+func (response RevokeAPIToken500JSONResponse) VisitRevokeAPITokenResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(500)
 
@@ -7440,6 +7527,9 @@ type StrictServerInterface interface {
 	// Create API Token
 	// (POST /v2/auth/token)
 	CreateAPIToken(ctx context.Context, request CreateAPITokenRequestObject) (CreateAPITokenResponseObject, error)
+	// Revoke API Token
+	// (POST /v2/auth/token/revoke)
+	RevokeAPIToken(ctx context.Context, request RevokeAPITokenRequestObject) (RevokeAPITokenResponseObject, error)
 	// Authentication Callback
 	// (POST /v2/authentication/callback)
 	AuthCallback(ctx context.Context, request AuthCallbackRequestObject) (AuthCallbackResponseObject, error)
@@ -7783,6 +7873,37 @@ func (sh *strictHandler) CreateAPIToken(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateAPITokenResponseObject); ok {
 		if err := validResponse.VisitCreateAPITokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeAPIToken operation middleware
+func (sh *strictHandler) RevokeAPIToken(w http.ResponseWriter, r *http.Request) {
+	var request RevokeAPITokenRequestObject
+
+	var body RevokeAPITokenJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RevokeAPIToken(ctx, request.(RevokeAPITokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeAPIToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeAPITokenResponseObject); ok {
+		if err := validResponse.VisitRevokeAPITokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -60,6 +60,31 @@ export async function createApiToken({
   }
 }
 
+// Revokes the API token of authorization ("Bearer <API token>"): the API rejects it from then on, a copy of it too. The
+// UI does this when the user logs out.
+export async function revokeApiToken({
+  authorization,
+  env,
+}: {
+  authorization: string;
+  env: Env;
+}): Promise<Response<void>> {
+  try {
+    await apiClient({
+      baseURL: env.api.url,
+      data: { token: authorization.replace(/^Bearer /, "") },
+      // Set here: the client no longer adds it, logging out has dropped it already.
+      headers: { Authorization: authorization },
+      method: "POST",
+      url: `${API_VERSION}/auth/token/revoke`,
+    });
+
+    return buildSuccessResponse(undefined);
+  } catch (error) {
+    return buildErrorResponse(error);
+  }
+}
+
 function buildBasicAuthorization({ password, username }: { password: string; username: string }) {
   // UTF-8, as the API compares raw bytes. window.btoa alone only accepts Latin-1 characters.
   const bytes = new TextEncoder().encode(`${username}:${password}`);
