@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -50,18 +51,16 @@ func (v valKeyCache) Get(ctx context.Context, key string, value any) bool {
 	return true
 }
 
-func (v valKeyCache) Exists(ctx context.Context, key string) bool {
+func (v valKeyCache) Exists(ctx context.Context, key string) (bool, error) {
 	result := v.client.Do(ctx, v.client.B().Exists().Key(key).Build())
-	if result.Error() != nil {
-		log.Error(ctx, "error checking if key exists", "err:", result.Error())
-		return false
+	if err := result.Error(); err != nil {
+		return false, fmt.Errorf("checking if key exists: %w", err)
 	}
-	ok, err := result.AsInt64()
+	count, err := result.AsInt64()
 	if err != nil {
-		log.Error(ctx, "error converting result to int64", "err:", err)
-		return false
+		return false, fmt.Errorf("converting exists result to int64: %w", err)
 	}
-	return ok == 1
+	return count == 1, nil
 }
 
 func (v valKeyCache) Delete(ctx context.Context, key string) error {

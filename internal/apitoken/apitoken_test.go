@@ -194,9 +194,41 @@ func (l *recordingList) Set(_ context.Context, key string, _ any, ttl time.Durat
 	return nil
 }
 
-func (l *recordingList) Exists(_ context.Context, key string) bool {
+// Exists fails on a done context, as go-redis and valkey-go do.
+func (l *recordingList) Exists(ctx context.Context, key string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if l.err != nil {
+		return false, l.err
+	}
 	_, ok := l.ttls[key]
-	return ok
+	return ok, nil
+}
+
+// A lookup that fails must not count as "not revoked": the token is rejected with the list's error.
+func TestVerifyFailsClosedWhenTheListFails(t *testing.T) {
+	ctx := context.Background()
+	list := newRecordingList()
+	m := newManagerWith(testAuth(), testIssuer, time.Now(), list)
+	token, _, err := m.Issue()
+	require.NoError(t, err)
+
+	list.err = errors.New("cache unavailable")
+	assert.ErrorIs(t, m.Verify(ctx, token), list.err)
+}
+
+// A client that cancels its request makes the revocation lookup fail: a revoked token must not pass then.
+func TestVerifyRejectsARevokedTokenOfACancelledRequest(t *testing.T) {
+	list := newRecordingList()
+	m := newManagerWith(testAuth(), testIssuer, time.Now(), list)
+	token, _, err := m.Issue()
+	require.NoError(t, err)
+	require.NoError(t, m.Revoke(context.Background(), token))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.ErrorIs(t, m.Verify(ctx, token), context.Canceled)
 }
 
 func TestRevokeListsTheTokenUntilItExpires(t *testing.T) {

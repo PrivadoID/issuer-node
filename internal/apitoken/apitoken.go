@@ -43,8 +43,8 @@ const (
 type RevocationList interface {
 	// Set adds key, which then exists for ttl.
 	Set(ctx context.Context, key string, value any, ttl time.Duration) error
-	// Exists tells whether key was added and its ttl has not run out.
-	Exists(ctx context.Context, key string) bool
+	// Exists tells whether key was added and its ttl has not run out, or returns an error when it can not tell.
+	Exists(ctx context.Context, key string) (bool, error)
 }
 
 // Manager issues and verifies API tokens.
@@ -101,13 +101,18 @@ func (m *Manager) Issue() (string, time.Time, error) {
 // HS256 (whatever alg the token's header names), issued by its issuer, not expired, for the current basic auth login,
 // and not revoked.
 //
-// A revoked token passes while the cache is unreachable: cache.Cache reports a failed lookup as a missing key.
+// It fails closed: when the revocation list can not tell whether the token was revoked, e.g. because the cache is
+// unreachable, it returns the list's error.
 func (m *Manager) Verify(ctx context.Context, token string) error {
 	id, _, err := m.parse(token)
 	if err != nil {
 		return err
 	}
-	if m.revocations.Exists(ctx, revokedKey(id)) {
+	revoked, err := m.revocations.Exists(ctx, revokedKey(id))
+	if err != nil {
+		return err
+	}
+	if revoked {
 		return errors.New("invalid api token: revoked")
 	}
 	return nil

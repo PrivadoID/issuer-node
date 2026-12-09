@@ -144,7 +144,7 @@ ISSUER_INSECURE_MODE=false
 ```
 `ISSUER_API_AUTH_USER`, `ISSUER_API_AUTH_PASSWORD` and `ISSUER_API_AUTH_JWT_SECRET` are required: the API does not start without them.
 
-The API accepts the login as http basic auth, or an API token: `POST /v2/auth/token` with the login (basic auth) returns a token that expires after `ISSUER_API_AUTH_TOKEN_TTL`, to send as `Authorization: Bearer <token>`. `POST /v2/auth/token/revoke` with `{"token": "<token>"}` revokes a token before it expires. Changing the login or `ISSUER_API_AUTH_JWT_SECRET` invalidates the tokens issued before.
+The API accepts the login as http basic auth, or an API token: `POST /v2/auth/token` with the login (basic auth) returns a token that expires after `ISSUER_API_AUTH_TOKEN_TTL`, to send as `Authorization: Bearer <token>`. `POST /v2/auth/token/revoke` with `{"token": "<token>"}` revokes a token before it expires. Changing the login or `ISSUER_API_AUTH_JWT_SECRET` invalidates the tokens issued before. The API keeps the revoked tokens in its cache (`ISSUER_CACHE_PROVIDER`): while the cache is unreachable, it rejects every token (401), as it can not tell whether the token was revoked. Basic auth keeps working.
 
 > [!WARNING]
 > **`ISSUER_INSECURE_MODE=true` is for public demos only.** It turns authentication off: anyone who can reach the API or the UI can create identities, issue and revoke credentials, and manage keys and payment options. In this mode `ISSUER_API_AUTH_USER`, `ISSUER_API_AUTH_PASSWORD` and `ISSUER_API_AUTH_JWT_SECRET` must be empty, otherwise the API does not start.
