@@ -17,8 +17,14 @@ data:
   ISSUER_ONCHAIN_PUBLISH_STATE_FREQUENCY: {{ .Values.apiIssuerNode.configMap.issuerOnchainPublishStateFrequency }}
   ISSUER_LOG_LEVEL: {{ .Values.apiIssuerNode.configMap.issuerLogLevel | quote }}
   ISSUER_LOG_MODE: {{ .Values.apiIssuerNode.configMap.issuerLogMode | quote }}
-  ISSUER_API_AUTH_PASSWORD: {{ .Values.apiIssuerNode.configMap.issuerApiAuthPassword }}
-  ISSUER_API_AUTH_USER: {{ .Values.apiIssuerNode.configMap.issuerApiAuthUser }}
+  ISSUER_INSECURE_MODE: {{ .Values.issuerInsecureMode | quote }}
+  {{- if ne (toString .Values.issuerInsecureMode) "true" }}
+  # Secure mode only: with ISSUER_INSECURE_MODE=true the API refuses to start if these are set.
+  ISSUER_API_AUTH_PASSWORD: {{ required "Set apiIssuerNode.configMap.issuerApiAuthPassword (the API and UI login password)" .Values.apiIssuerNode.configMap.issuerApiAuthPassword | quote }}
+  ISSUER_API_AUTH_USER: {{ required "Set apiIssuerNode.configMap.issuerApiAuthUser (the API and UI login)" .Values.apiIssuerNode.configMap.issuerApiAuthUser | quote }}
+  ISSUER_API_AUTH_JWT_SECRET: {{ required "Set apiIssuerNode.configMap.issuerApiAuthJwtSecret (signs the API tokens; at least 32 bytes, e.g. openssl rand -base64 32)" .Values.apiIssuerNode.configMap.issuerApiAuthJwtSecret | quote }}
+  ISSUER_API_AUTH_TOKEN_TTL: {{ .Values.apiIssuerNode.configMap.issuerApiAuthTokenTtl | quote }}
+  {{- end }}
   ISSUER_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH: {{ .Values.apiIssuerNode.configMap.issuerKeyStorePluginIden3MountPath }}
   ISSUER_REVERSE_HASH_SERVICE_ENABLED: {{ .Values.apiIssuerNode.configMap.issuerReverseHashServiceEnabled | quote }}
   ISSUER_CIRCUIT_PATH: {{ .Values.apiIssuerNode.configMap.issuerCircuitPath | quote}}

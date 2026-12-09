@@ -1,14 +1,8 @@
-import axios from "axios";
 import { z } from "zod";
 
 import { Response, buildErrorResponse, buildSuccessResponse } from "src/adapters";
-import {
-  Message,
-  Sorter,
-  buildAuthorizationHeader,
-  messageParser,
-  serializeSorters,
-} from "src/adapters/api";
+import { Message, Sorter, messageParser, serializeSorters } from "src/adapters/api";
+import { apiClient } from "src/adapters/api/client";
 import { credentialParser } from "src/adapters/api/credentials";
 import {
   datetimeParser,
@@ -47,11 +41,8 @@ export async function getConnection({
   signal: AbortSignal;
 }): Promise<Response<Connection>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       signal,
       url: `${API_VERSION}/identities/${identifier}/connections/${id}`,
@@ -81,11 +72,8 @@ export async function getConnections({
   signal?: AbortSignal;
 }): Promise<Response<Resource<Connection>>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "GET",
       params: new URLSearchParams({
         ...(query !== undefined ? { [QUERY_SEARCH_PARAM]: query } : {}),
@@ -117,11 +105,8 @@ export async function deleteConnection({
   revokeCredentials: boolean;
 }): Promise<Response<Message>> {
   try {
-    const response = await axios({
+    const response = await apiClient({
       baseURL: env.api.url,
-      headers: {
-        Authorization: buildAuthorizationHeader(env),
-      },
       method: "DELETE",
       params: new URLSearchParams({
         ...(revokeCredentials ? { revokeCredentials: "true" } : {}),

@@ -28,6 +28,8 @@ tags:
     description: Collection of endpoints related to Config
   - name: Key Management
     description: Collection of endpoints related to Key Management
+  - name: API Auth
+    description: Collection of endpoints related to the API authentication
 
 paths:
 
@@ -47,6 +49,71 @@ paths:
         '500':
           $ref: '#/components/responses/500'
 
+  /v2/auth/token:
+    post:
+      summary: Create API Token
+      operationId: CreateAPIToken
+      description: |
+        Exchanges the API basic auth login (ISSUER_API_AUTH_USER / ISSUER_API_AUTH_PASSWORD) for an API token: a JWT
+        that expires after ISSUER_API_AUTH_TOKEN_TTL (1 hour by default). Send it as `Authorization: Bearer <token>`
+        to any endpoint that accepts bearerAuth. When it expires, request a new one. This endpoint accepts only basic
+        auth, so a token can not be used to get a new one. Changing ISSUER_API_AUTH_USER, ISSUER_API_AUTH_PASSWORD or
+        ISSUER_API_AUTH_JWT_SECRET invalidates the tokens issued before. To end a token before it expires, revoke it
+        (POST /v2/auth/token/revoke).
+        With ISSUER_INSECURE_MODE=true the API needs no authentication and this endpoint returns 400.
+      security:
+        - basicAuth: [ ]
+      tags:
+        - API Auth
+      responses:
+        '200':
+          description: API token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIToken'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '500':
+          $ref: '#/components/responses/500'
+
+  /v2/auth/token/revoke:
+    post:
+      summary: Revoke API Token
+      operationId: RevokeAPIToken
+      description: |
+        Revokes an API token before it expires: the API rejects it from then on. The UI does this when the user logs
+        out. Revoking a token that the API rejects already, such as an expired one, changes nothing and succeeds too.
+        The API keeps the revocation in its cache (ISSUER_CACHE_PROVIDER), which all its replicas must share, until
+        the token expires.
+        With ISSUER_INSECURE_MODE=true the API needs no authentication and this endpoint returns 400.
+      security:
+        - basicAuth: [ ]
+        - bearerAuth: [ ]
+      tags:
+        - API Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeAPITokenRequest'
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericMessage'
+        '400':
+          $ref: '#/components/responses/400'
+        '401':
+          $ref: '#/components/responses/401'
+        '500':
+          $ref: '#/components/responses/500'
+
   /v2/supported-networks:
     get:
       summary: Get Supported Networks
@@ -54,6 +121,7 @@ paths:
       description: get supported blockchains and networks
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Config
       responses:
@@ -87,6 +155,7 @@ paths:
         - Connection
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       responses:
         '200':
           description: ok
@@ -177,6 +246,7 @@ paths:
         - Identity
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       requestBody:
         required: true
         content:
@@ -208,6 +278,7 @@ paths:
         - Identity
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       responses:
         '200':
           description: all good
@@ -234,6 +305,7 @@ paths:
         - Identity
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
       requestBody:
@@ -272,6 +344,7 @@ paths:
         - Identity
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
       responses:
@@ -295,6 +368,7 @@ paths:
       description: Endpoint to retry publish identity state. If the publish state failed, this endpoint can be used to retry the publish.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
       tags:
@@ -320,6 +394,7 @@ paths:
         - Identity
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
       responses:
@@ -352,6 +427,7 @@ paths:
         The transactions are paginated for `filter=all`. If the filter is not provided, the default is `all`.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Identity
       parameters:
@@ -411,6 +487,7 @@ paths:
         If the status is `pendingActions` is true it means that the identity has pending actions to be published.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Identity
       parameters:
@@ -437,6 +514,7 @@ paths:
 
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier2'
       tags:
@@ -482,6 +560,7 @@ paths:
         - Connection
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/id'
@@ -504,6 +583,7 @@ paths:
         - Connection
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/id'
@@ -542,6 +622,7 @@ paths:
         - Connection
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/id'
@@ -566,6 +647,7 @@ paths:
         - Connection
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - in: query
@@ -627,6 +709,7 @@ paths:
         - Connection
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
       requestBody:
@@ -656,6 +739,7 @@ paths:
         - Connection
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/id'
@@ -681,6 +765,7 @@ paths:
         - Credentials
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
       requestBody:
@@ -715,6 +800,7 @@ paths:
         - Credentials
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - in: query
@@ -802,6 +888,7 @@ paths:
         - Credentials
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/pathClaim'
@@ -828,6 +915,7 @@ paths:
         - Credentials
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/pathClaim'
@@ -854,6 +942,7 @@ paths:
         - Credentials
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/pathNonce'
@@ -929,6 +1018,7 @@ paths:
         - Credentials
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/pathClaim'
@@ -1060,6 +1150,7 @@ paths:
       description: Import a JSON schema to be used in the credentials.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Schemas
       parameters:
@@ -1086,6 +1177,7 @@ paths:
       operationId: GetSchemas
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Schemas
       parameters:
@@ -1116,6 +1208,7 @@ paths:
       description: Get a specific schema for the provided identity.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Schemas
       parameters:
@@ -1141,6 +1234,7 @@ paths:
       description: Update a specific schema for the provided identity.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Schemas
       parameters:
@@ -1183,6 +1277,7 @@ paths:
         Filter between all | active | inactive | exceeded links and also perform a full text search with the query parameter.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Links
       parameters:
@@ -1225,6 +1320,7 @@ paths:
       description: Create a link for the provided identity. With this link, the identity can issue credentials.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Links
       parameters:
@@ -1257,6 +1353,7 @@ paths:
         To create an offer for the link, use the endpoint `/v2/identities/{identifier}/credentials/links/{id}/offer`.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Links
       parameters:
@@ -1281,6 +1378,7 @@ paths:
       operationId: ActivateLink
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/id'
@@ -1316,6 +1414,7 @@ paths:
       description: Remove a specific link for the provided identity.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/id'
@@ -1396,6 +1495,7 @@ paths:
       description: Create a display method for the provided identity.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Display Methods
       parameters:
@@ -1425,6 +1525,7 @@ paths:
         Get all the display methods for the provided identity.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Display Methods
       parameters:
@@ -1478,6 +1579,7 @@ paths:
         Get a specific display method for the provided identity.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Display Methods
       parameters:
@@ -1504,6 +1606,7 @@ paths:
         Update a specific display method for the provided identity.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Display Methods
       parameters:
@@ -1547,6 +1650,7 @@ paths:
         Delete a specific display method for the provided identity.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Display Methods
       parameters:
@@ -1574,6 +1678,7 @@ paths:
         - Key Management
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier2'
       requestBody:
@@ -1603,6 +1708,7 @@ paths:
         Returns a list of Keys for the provided identity.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Key Management
       parameters:
@@ -1654,6 +1760,7 @@ paths:
         - Key Management
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier2'
         - $ref: '#/components/parameters/pathKeyID'
@@ -1680,6 +1787,7 @@ paths:
         - Key Management
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier2'
         - $ref: '#/components/parameters/pathKeyID'
@@ -1718,6 +1826,7 @@ paths:
         - Identity
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier2'
         - $ref: '#/components/parameters/pathKeyID'
@@ -1748,6 +1857,7 @@ paths:
        - Payment
      security:
        - basicAuth: [ ]
+       - bearerAuth: [ ]
      parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - name: userDID
@@ -1793,6 +1903,7 @@ paths:
         - Payment
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
       requestBody:
@@ -1824,6 +1935,7 @@ paths:
         - Payment
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/id'
@@ -1848,6 +1960,7 @@ paths:
         - Payment
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/id'
@@ -1872,6 +1985,7 @@ paths:
         - Payment
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/pathPaymentNonce'
@@ -1898,6 +2012,7 @@ paths:
         - Payment
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       responses:
         '200':
           description: Payment settings
@@ -1915,6 +2030,7 @@ paths:
         - Payment
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
       responses:
@@ -1938,6 +2054,7 @@ paths:
         - Payment
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
       requestBody:
@@ -1972,6 +2089,7 @@ paths:
         - Payment
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/id'
@@ -1996,6 +2114,7 @@ paths:
         - Payment
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - $ref: '#/components/parameters/pathIdentifier'
         - $ref: '#/components/parameters/id'
@@ -2017,6 +2136,7 @@ paths:
       description: Update payment option for the provided identity.
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       tags:
         - Payment
       parameters:
@@ -2051,6 +2171,7 @@ paths:
         - Payment
       security:
         - basicAuth: [ ]
+        - bearerAuth: [ ]
       parameters:
         - name: identifier
           schema:
@@ -2087,6 +2208,11 @@ components:
     basicAuth:
       type: http
       scheme: basic
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An API token from POST /v2/auth/token.
 
   schemas:
     Health:
@@ -2117,6 +2243,31 @@ components:
       properties:
         message:
           type: string
+
+    APIToken:
+      type: object
+      required:
+        - token
+        - expiresAt
+      properties:
+        token:
+          type: string
+          description: 'Send it as `Authorization: Bearer <token>`.'
+          example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+        expiresAt:
+          type: string
+          format: date-time
+          example: '2026-12-02T11:00:00Z'
+
+    RevokeAPITokenRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          description: The API token to revoke.
+          example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
 
     GenericErrorMessage:
       type: object

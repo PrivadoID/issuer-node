@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/go-redis/cache/v8"
@@ -40,9 +41,17 @@ func (c *redisCache) Get(ctx context.Context, key string, value any) bool {
 	return true
 }
 
-// Exists returns true if the key exists in redis
-func (c *redisCache) Exists(ctx context.Context, key string) bool {
-	return c.redis.Exists(ctx, key)
+// Exists returns true if the key exists in redis. Not cache.Cache.Exists: that one reports any error as a missing key.
+// Get with a nil value fetches the entry without decoding it.
+func (c *redisCache) Exists(ctx context.Context, key string) (bool, error) {
+	err := c.redis.Get(ctx, key, nil)
+	if errors.Is(err, cache.ErrCacheMiss) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Delete removes an entry from redis

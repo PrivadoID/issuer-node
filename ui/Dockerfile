@@ -6,7 +6,7 @@ FROM nginx:alpine
 
 WORKDIR /app
 
-RUN apk add --no-cache libstdc++ apache2-utils
+RUN apk add --no-cache libstdc++
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm

@@ -31,6 +31,8 @@ func TestCached_Load(t *testing.T) {
 		assert.Equal(t, []byte("this is an schema content"), schema)
 		assert.Equal(t, "extension", ext)
 		assert.Equal(t, 1, spy.called, "Load function of underlying loader has only been called once")
-		assert.True(t, c.Exists(ctx, fmt.Sprintf("schema-%s", "http://this/is/an/url")))
+		exists, err := c.Exists(ctx, fmt.Sprintf("schema-%s", "http://this/is/an/url"))
+		assert.NoError(t, err)
+		assert.True(t, exists)
 	}
 }

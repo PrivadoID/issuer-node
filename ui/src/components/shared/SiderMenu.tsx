@@ -8,6 +8,7 @@ import IconFile from "src/assets/icons/file-05.svg?react";
 import IconSchema from "src/assets/icons/file-search-02.svg?react";
 import IconIdentities from "src/assets/icons/fingerprint-02.svg?react";
 import IconLink from "src/assets/icons/link-external-01.svg?react";
+import IconLogOut from "src/assets/icons/log-out-01.svg?react";
 import IconPaymentOptions from "src/assets/icons/payment-options.svg?react";
 import IconSettings from "src/assets/icons/settings-01.svg?react";
 import IconIssuerState from "src/assets/icons/switch-horizontal.svg?react";
@@ -15,6 +16,7 @@ import IconConnections from "src/assets/icons/users-01.svg?react";
 import { LogoLink } from "src/components/shared/LogoLink";
 import { SettingsModal } from "src/components/shared/SettingsModal";
 import { UserDisplay } from "src/components/shared/UserDisplay";
+import { useAuthContext } from "src/contexts/Auth";
 import { useEnvContext } from "src/contexts/Env";
 import { useIssuerStateContext } from "src/contexts/IssuerState";
 import { ROUTES } from "src/routes";
@@ -27,6 +29,7 @@ import {
   DOCS_URL,
   IDENTITIES,
   ISSUER_STATE,
+  LOG_OUT,
   PAYMENT_OPTIONS,
   PAYMENT_REQUESTS,
   SCHEMAS,
@@ -41,6 +44,7 @@ export function SiderMenu({
 }) {
   const { buildTag, paymentPagesEnabled } = useEnvContext();
   const { status } = useIssuerStateContext();
+  const { isLoggedIn, logout } = useAuthContext();
 
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -262,6 +266,17 @@ export function SiderMenu({
                   </Typography.Link>
                 ),
               },
+              ...(isLoggedIn
+                ? [
+                    {
+                      icon: <IconLogOut />,
+                      key: "logout",
+                      label: LOG_OUT,
+                      onClick: logout,
+                      title: "",
+                    },
+                  ]
+                : []),
             ]}
             selectable={false}
             selectedKeys={getSelectedKey()}

@@ -33,8 +33,10 @@ export NAMESPACE=default                                # Namespace where you wa
 export UI_DOMAIN=ui.example.com                         # Domain for the UI.
 export API_DOMAIN=api.example.com                       # Domain for the API.
 export PRIVATE_KEY='YOUR PRIVATE KEY'                   # Private key of the wallet (Ethereum private key wallet).
-export UIPASSWORD="my ui password"                      # Password for user: ui-user. This password is used when the user visit the ui.
-export UI_INSECURE=true                                 # Set as true if the ui doesn't require basic auth. If this value true UIPASSWORD can be blank
+export API_USER="user-issuer"                             # Login for the API and the UI login page.
+export API_PASSWORD="my api password"                   # Password for API_USER. Required: the chart has no default password.
+export API_JWT_SECRET="$(openssl rand -base64 32)"      # Signs the API tokens the UI logs in with. Required, at least 32 bytes.
+export INSECURE_MODE=false                              # Keep false. true turns authentication off on the API and the UI: anyone can manage the issuer. PUBLIC DEMOS ONLY
 export ISSUERNAME="My Issuer"                           # Issuer Name. This value is shown in the UI
 export VAULT_PWD=password                               # Vault password to anable issuer node to connect with vault. Put the password you want to use.
 export ISSUER_RESOLVER_FILE="cG9XYZ0K+"                 # Base64 encoded string of the resolver file. You can take a look at the resolver file [here](../../resolvers_settings_sample.yaml)
@@ -49,9 +51,11 @@ helm install "$APP_INSTANCE_NAME" . \
 --set global.uidomain="$UI_DOMAIN" \
 --set global.apidomain="$API_DOMAIN" \
 --set privatekey="$PRIVATE_KEY" \
---set uiPassword="$UIPASSWORD" \
+--set apiIssuerNode.configMap.issuerApiAuthUser="$API_USER" \
+--set-literal apiIssuerNode.configMap.issuerApiAuthPassword="$API_PASSWORD" \
+--set-literal apiIssuerNode.configMap.issuerApiAuthJwtSecret="$API_JWT_SECRET" \
 --set issuerName="$ISSUERNAME" \
 --set global.vaultpwd="$VAULT_PWD" \
---set issuerUiInsecure=$UI_INSECURE \
+--set issuerInsecureMode=$INSECURE_MODE \
 --set issuerResolverFile="$ISSUER_RESOLVER_FILE"
 ```
