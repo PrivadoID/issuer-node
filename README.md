@@ -278,6 +278,32 @@ You should get something like this:
  ... private key saved to vault: path:=pbkey
 ```
 
+##### Vault authentication
+The issuer node logs in to Vault with one of these methods:
+
+- **token**: `ISSUER_KEY_STORE_TOKEN`.
+- **userpass**: `ISSUER_VAULT_USERPASS_AUTH_ENABLED=true` and `ISSUER_VAULT_USERPASS_AUTH_PASSWORD`.
+- **kubernetes**: the pod's service account token, for Kubernetes deployments:
+
+```bash
+ISSUER_VAULT_KUBERNETES_AUTH_ENABLED=true
+ISSUER_VAULT_KUBERNETES_AUTH_ROLE=<role>
+ISSUER_VAULT_KUBERNETES_AUTH_MOUNT_PATH=kubernetes                                    # default
+ISSUER_VAULT_KUBERNETES_TOKEN_PATH=/var/run/secrets/kubernetes.io/serviceaccount/token # default
+```
+
+Enable kubernetes or userpass, not both: the node refuses to start when both are enabled.
+A token is ignored when either of them is enabled. With userpass or kubernetes auth, the node renews its Vault token or logs in again before the token expires.
+
+The node checks these settings only when at least one of `ISSUER_KMS_BJJ_PROVIDER`, `ISSUER_KMS_ETH_PROVIDER` or
+`ISSUER_KMS_SOL_PROVIDER` is `vault`. Without a vault provider, no Vault credentials are needed.
+
+Kubernetes auth applies to the issuer node services (api, notifications, pending-publisher).
+`kms_priv_key_importer` still uses a token or userpass, and `vault-migrator` uses a token.
+
+For kubernetes auth, the Vault side needs the `kubernetes` auth method enabled for the cluster, a role bound
+to the issuer node service account and namespace, and a policy for the iden3 plugin mount (`ISSUER_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH`).
+
 #### Running issuer node with AWS Secret Manager
 Another alternative is to configure the issuer node to store the private keys of the identities in the AWS Secret Manager service. 
 Both babyjubjub type keys and ethereum keys can be stored using this service. To configure the issuer node, you must 

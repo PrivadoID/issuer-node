@@ -136,7 +136,7 @@
 ### Helm values (new keys)
 - `serviceAccount.create` (default `false`), `serviceAccount.name` (default:
   release name), `serviceAccount.annotations` (default `{}`).
-- New helper `privadoid-issuer.serviceAccountName`; the existing
+- New helper `privadoid-issuer.backendServiceAccountName`; the existing
   `helpers.serviceAccountName` is not changed. The created SA name is the
   release name unless `serviceAccount.name` is set; the Vault role binds to it.
 - Pods set `serviceAccountName` only when `serviceAccount.create` is true;
@@ -152,7 +152,7 @@
 
 ### GitHub environment secrets used by the deploy workflow
 - `ISSUER_NODE_KEY_STORE_ADDRESS` (exists): Vault address.
-- `ISSUER_NODE_VAULT_K8S_AUTH_ROLE` (new): Vault kubernetes auth role.
+- `ISSUER_NODE_VAULT_KUBERNETES_AUTH_ROLE` (new): Vault kubernetes auth role.
 - `ISSUER_NODE_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH` (new): iden3 plugin mount.
 - `ISSUER_NODE_VAULT_AUTH_PASSWORD` (exists): userpass password; stays for
   environments that still use userpass.
@@ -275,7 +275,7 @@
 - Modify: `k8s/helm/values.yaml`
 - Modify: `k8s/helm/values-develop.yaml`
 
-- [x] add the `privadoid-issuer.serviceAccountName` helper (do not touch
+- [x] add the `privadoid-issuer.backendServiceAccountName` helper (do not touch
       `helpers.serviceAccountName`) and a `ServiceAccount` template gated by
       `serviceAccount.create`, with optional annotations
 - [x] when `serviceAccount.create` is true, set `serviceAccountName` and
@@ -302,7 +302,7 @@
 **Files:**
 - Modify: `.github/workflows/deploy_eks.yaml`
 
-- [x] add env `SECRET_VAULT_K8S_AUTH_ROLE` and
+- [x] add env `SECRET_VAULT_KUBERNETES_AUTH_ROLE` and
       `SECRET_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH` from the new secrets
 - [x] build the helm argument list in bash: add `--set-literal
       apiIssuerNode.configMap.issuerVaultKubernetesAuthRole=...` and
@@ -325,11 +325,11 @@
 - [x] run `golangci-lint run`, `helm lint`, `actionlint`
 
 ### Task 8: [Final] Update documentation
-- [ ] document the four new env vars in `.env-issuer.sample` and the README
+- [x] document the four new env vars in `.env-issuer.sample` and the README
       Vault section, with a short note on Vault role setup
-- [ ] document `serviceAccount.*`, the new configmap keys and the `required`
+- [x] document `serviceAccount.*`, the new configmap keys and the `required`
       values in `k8s/helm/readme.md`
-- [ ] move this plan to `docs/plans/completed/`
+- [x] move this plan to `docs/plans/completed/` (done by the orchestrator at completion)
 
 ## Post-Completion
 *Items requiring manual intervention or external systems - no checkboxes, informational only*
@@ -352,7 +352,7 @@
 
 **GitHub environment secrets** (per environment that moves to kubernetes auth):
 - set `ISSUER_NODE_KEY_STORE_ADDRESS` to the Vault address
-- add `ISSUER_NODE_VAULT_K8S_AUTH_ROLE` and
+- add `ISSUER_NODE_VAULT_KUBERNETES_AUTH_ROLE` and
   `ISSUER_NODE_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH`
 - after every environment has moved off userpass, delete
   `ISSUER_NODE_VAULT_AUTH_PASSWORD` and stop passing `global.vaultpwd`
