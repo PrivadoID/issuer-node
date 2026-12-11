@@ -302,27 +302,27 @@
 **Files:**
 - Modify: `.github/workflows/deploy_eks.yaml`
 
-- [ ] add env `SECRET_VAULT_K8S_AUTH_ROLE` and
+- [x] add env `SECRET_VAULT_K8S_AUTH_ROLE` and
       `SECRET_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH` from the new secrets
-- [ ] build the helm argument list in bash: add `--set-literal
+- [x] build the helm argument list in bash: add `--set-literal
       apiIssuerNode.configMap.issuerVaultKubernetesAuthRole=...` and
       `--set-literal apiIssuerNode.configMap.issuerKeyStorePluginIden3MountPath=...`
       only when each secret is non-empty
-- [ ] keep `global.vaultpwd` and the key store address as they are (address
+- [x] keep `global.vaultpwd` and the key store address as they are (address
       stays a secret, never a committed value)
-- [ ] run `actionlint .github/workflows/deploy_eks.yaml` - must pass before
+- [x] run `actionlint .github/workflows/deploy_eks.yaml` - must pass before
       task 7
 
 ### Task 7: Verify acceptance criteria
-- [ ] verify all requirements from Overview are implemented
-- [ ] verify defaults keep token/userpass behaviour and the default SA (no env
+- [x] verify all requirements from Overview are implemented
+- [x] verify defaults keep token/userpass behaviour and the default SA (no env
       or values change → same result as before)
-- [ ] verify `VaultClient` signature is unchanged and the importer and migrator
+- [x] verify `VaultClient` signature is unchanged and the importer and migrator
       build
-- [ ] verify no credential or token is logged anywhere in `vault.go`
-- [ ] run full test suite: `make tests` (or `go test ./...` with the local
+- [x] verify no credential or token is logged anywhere in `vault.go`
+- [x] run full test suite: `make tests` (or `go test ./...` with the local
       test dependencies running)
-- [ ] run `golangci-lint run`, `helm lint`, `actionlint`
+- [x] run `golangci-lint run`, `helm lint`, `actionlint`
 
 ### Task 8: [Final] Update documentation
 - [ ] document the four new env vars in `.env-issuer.sample` and the README
