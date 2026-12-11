@@ -174,20 +174,20 @@
 - Modify: `internal/providers/vault.go`
 - Create: `internal/providers/vault_test.go`
 
-- [ ] add `newVaultAPIClient(cfg Config) (*vault.Client, error)` that rejects
+- [x] add `newVaultAPIClient(cfg Config) (*vault.Client, error)` that rejects
       an empty address and sets address, `HTTPClientTimeout` and TLS once; use
       it from the token and userpass paths (remove the duplicated setup)
-- [ ] change `login` to `login(ctx, client, authMethod vault.AuthMethod)`;
+- [x] change `login` to `login(ctx, client, authMethod vault.AuthMethod)`;
       build the userpass `AuthMethod` in the userpass path
-- [ ] update the existing `RenewToken` call to the new `login` signature (build
+- [x] update the existing `RenewToken` call to the new `login` signature (build
       the userpass `AuthMethod` there) so the package compiles after this task
-- [ ] remove the client token from the "successfully logged in" log line
-- [ ] write tests: token client sets token and address; empty address returns
+- [x] remove the client token from the "successfully logged in" log line
+- [x] write tests: token client sets token and address; empty address returns
       an error even with `VAULT_ADDR` cleared; TLS with a bad CA path returns
       an error
-- [ ] write tests: userpass login against a fake Vault `httptest.Server`
+- [x] write tests: userpass login against a fake Vault `httptest.Server`
       (success, and 400 response returns an error)
-- [ ] run `go test ./internal/providers/...` - must pass before task 2
+- [x] run `go test ./internal/providers/...` - must pass before task 2
 
 ### Task 2: New constructor and a safe, method-agnostic renew loop
 

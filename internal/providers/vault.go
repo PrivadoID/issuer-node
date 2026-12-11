@@ -63,27 +63,34 @@ func VaultClient(ctx context.Context, cfg Config) (*vault.Client, error) {
 	return vaultCli, nil
 }
 
-// newVaultClientWithToken checks vault configuration and creates new vault client
-func newVaultClientWithToken(cfg Config) (*vault.Client, error) {
+// newVaultAPIClient builds a vault API client with the address, timeout and TLS settings from cfg.
+func newVaultAPIClient(cfg Config) (*vault.Client, error) {
 	if cfg.Address == "" {
 		return nil, errors.New("vault address is not specified")
 	}
+
+	config := vault.DefaultConfig()
+	if config.Error != nil {
+		return nil, config.Error
+	}
+	config.Address = cfg.Address
+	config.HttpClient.Timeout = HTTPClientTimeout
+	if cfg.TLSEnabled {
+		if err := config.ConfigureTLS(&vault.TLSConfig{CACert: cfg.CertPath}); err != nil {
+			return nil, err
+		}
+	}
+
+	return vault.NewClient(config)
+}
+
+// newVaultClientWithToken checks vault configuration and creates new vault client
+func newVaultClientWithToken(cfg Config) (*vault.Client, error) {
 	if cfg.Token == "" {
 		return nil, errors.New("vault access token is not specified")
 	}
 
-	config := vault.DefaultConfig()
-	if cfg.TLSEnabled {
-		err := config.ConfigureTLS(&vault.TLSConfig{
-			CACert: cfg.CertPath,
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	config.Address = cfg.Address
-	config.HttpClient.Timeout = HTTPClientTimeout
-	client, err := vault.NewClient(config)
+	client, err := newVaultAPIClient(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -94,47 +101,35 @@ func newVaultClientWithToken(cfg Config) (*vault.Client, error) {
 
 // newVaultClientWithUserPassAuth checks vault configuration and creates new vault client with userpass auth
 func newVaultClientWithUserPassAuth(ctx context.Context, cfg Config) (*vault.Client, *vault.Secret, error) {
-	config := vault.DefaultConfig()
-	config.Address = cfg.Address
-	config.HttpClient.Timeout = HTTPClientTimeout
-
-	if cfg.TLSEnabled {
-		err := config.ConfigureTLS(&vault.TLSConfig{
-			CACert: cfg.CertPath,
-		})
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-
-	client, err := vault.NewClient(config)
+	client, err := newVaultAPIClient(cfg)
 	if err != nil {
 		log.Error(ctx, "error creating vault client with userpass auth", "error", err)
 		return nil, nil, err
 	}
 
-	secret, err := login(ctx, client, user, cfg.Pass)
+	authMethod, err := newUserpassAuth(cfg.Pass)
 	if err != nil {
-		log.Error(ctx, "error logging in to vault with userpass auth", "error", err)
+		log.Error(ctx, "error creating userpass auth", "error", err)
 		return nil, nil, err
 	}
 
-	log.Info(ctx, "successfully logged in to vault with userpass auth", "token", secret.Auth.ClientToken)
+	secret, err := login(ctx, client, authMethod)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	log.Info(ctx, "successfully logged in to vault with userpass auth")
 	return client, secret, nil
 }
 
-func login(ctx context.Context, client *vault.Client, user string, pass string) (*vault.Secret, error) {
-	userPass, err := auth2.NewUserpassAuth(user, &auth2.Password{
-		FromString: pass,
-	})
-	if err != nil {
-		log.Error(ctx, "error creating userpass auth", "error", err)
-		return nil, err
-	}
+func newUserpassAuth(pass string) (vault.AuthMethod, error) {
+	return auth2.NewUserpassAuth(user, &auth2.Password{FromString: pass})
+}
 
-	secret, err := client.Auth().Login(ctx, userPass)
+func login(ctx context.Context, client *vault.Client, authMethod vault.AuthMethod) (*vault.Secret, error) {
+	secret, err := client.Auth().Login(ctx, authMethod)
 	if err != nil {
-		log.Error(ctx, "error logging in to vault with userpass auth", "error", err)
+		log.Error(ctx, "error logging in to vault", "error", err)
 		return nil, err
 	}
 
@@ -144,7 +139,11 @@ func login(ctx context.Context, client *vault.Client, user string, pass string) 
 // RenewToken renews token
 func RenewToken(ctx context.Context, client *vault.Client, cfg Config) {
 	for {
-		vaultLoginResp, err := login(ctx, client, user, cfg.Pass)
+		authMethod, err := newUserpassAuth(cfg.Pass)
+		if err != nil {
+			log.Error(ctx, "error creating userpass auth", "err", err)
+		}
+		vaultLoginResp, err := login(ctx, client, authMethod)
 		if err != nil {
 			log.Error(ctx, "unable to authenticate to Vault: %v", "err", err)
 		}
