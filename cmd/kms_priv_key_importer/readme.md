@@ -29,6 +29,9 @@ ISSUER_VAULT_USERPASS_AUTH_ENABLED=false
 ISSUER_VAULT_USERPASS_AUTH_PASSWORD=issuernodepwd
 ```
 
+The importer logs in to Vault with a token or userpass only. It does not support Vault kubernetes auth
+(`ISSUER_VAULT_KUBERNETES_AUTH_*`).
+
 Instead of setting the environment variables you use the `.env-issuer` file, you can copy the `.env-issuer.example` 
 file and rename it to `.env-issuer` and set the values of the environment variables there.
 Then from the root project folder you can run the following command **(just for vault o localstorage)**:

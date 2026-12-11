@@ -59,3 +59,49 @@ helm install "$APP_INSTANCE_NAME" . \
 --set issuerInsecureMode=$INSECURE_MODE \
 --set issuerResolverFile="$ISSUER_RESOLVER_FILE"
 ```
+
+## Vault kubernetes auth
+
+By default the issuer node logs in to Vault with userpass (`global.vaultpwd`). To log in with the pod's
+service account token instead, set these values:
+
+| Value | Default | Description |
+|-------|---------|-------------|
+| `serviceAccount.create` | `false` | Create a ServiceAccount and use it in the API, notifications and pending-publisher pods. |
+| `serviceAccount.name` | `""` | ServiceAccount name. Defaults to the release name. The Vault role binds to this name. |
+| `serviceAccount.annotations` | `{}` | Annotations for the ServiceAccount. |
+| `apiIssuerNode.configMap.issuerVaultKubernetesAuthEnabled` | `"false"` | Sets `ISSUER_VAULT_KUBERNETES_AUTH_ENABLED`. Disable userpass (`issuerVaultUserpassAuthEnabled`) when you enable it. |
+| `apiIssuerNode.configMap.issuerVaultKubernetesAuthRole` | `""` | Sets `ISSUER_VAULT_KUBERNETES_AUTH_ROLE`. Required when kubernetes auth is enabled. |
+| `apiIssuerNode.configMap.issuerVaultKubernetesAuthMountPath` | `kubernetes` | Sets `ISSUER_VAULT_KUBERNETES_AUTH_MOUNT_PATH`. |
+| `apiIssuerNode.configMap.issuerVaultKubernetesTokenPath` | `/var/run/secrets/kubernetes.io/serviceaccount/token` | Sets `ISSUER_VAULT_KUBERNETES_TOKEN_PATH`. |
+
+With kubernetes auth enabled, `helm install` and `helm upgrade` fail at render time with a clear message if:
+
+- `apiIssuerNode.configMap.issuerVaultKubernetesAuthRole` is empty.
+- `apiIssuerNode.configMap.issuerVaultUserpassAuthEnabled` is also true. The issuer node refuses both methods.
+- `serviceAccount.create` is false. The pods would run as the namespace `default` service account.
+
+The two auth switches accept the boolean values that Go accepts (`true`, `false`, `1`, `0`, `t`, `f`, ...).
+Any other value fails the render. `ISSUER_VAULT_USERPASS_AUTH_PASSWORD` (`global.vaultpwd`) is rendered only when
+userpass auth is enabled.
+
+`apiIssuerNode.configMap.issuerKeyStorePluginIden3MountPath` is required for every install where a KMS provider
+(BJJ, ETH or SOL) is `vault`, not only with kubernetes auth. Existing releases with an empty
+`issuerKeyStorePluginIden3MountPath` must set it before they upgrade, or `helm upgrade` fails at render time.
+
+```bash
+--set serviceAccount.create=true \
+--set apiIssuerNode.configMap.issuerVaultUserpassAuthEnabled=false \
+--set apiIssuerNode.configMap.issuerVaultKubernetesAuthEnabled=true \
+--set-literal apiIssuerNode.configMap.issuerVaultKubernetesAuthRole="<role>"
+```
+
+On the Vault side, enable the `kubernetes` auth method for the cluster, create a role bound to the service account
+name and the release namespace, and attach a policy for the iden3 plugin mount.
+
+The EKS deploy workflow (`.github/workflows/deploy_eks.yaml`) reads the role and the iden3 mount path from the
+GitHub environment secrets `ISSUER_NODE_VAULT_KUBERNETES_AUTH_ROLE` and `ISSUER_NODE_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH`.
+It passes each value to Helm only when the secret is set. If a deploy needs a value and its secret is not set,
+`helm upgrade` fails at render time.
+
+Run `k8s/helm/test-chart.sh` to lint the chart and check these render rules with dummy values.

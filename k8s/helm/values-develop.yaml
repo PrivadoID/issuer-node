@@ -78,7 +78,7 @@ apiIssuerNode:
     issuerKMSBJJProvider: vault
     issuerKMSETHProvider: vault
     issuerKMSSOLProvider: vault
-    issuerKeyStorePluginIden3MountPath: iden3
+    issuerKeyStorePluginIden3MountPath: ""  # set via --set-literal in workflow (secret: ISSUER_NODE_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH)
     issuerKeyStorePort: "8200"
     issuerLogLevel: "-4"
     issuerLogMode: "1"
@@ -90,11 +90,19 @@ apiIssuerNode:
     issuerRedisUrl: ""
     issuerReverseHashServiceEnabled: "false"
     issuerServerPort: "3001"
-    issuerVaultUserpassAuthEnabled: "true"
+    issuerVaultUserpassAuthEnabled: "false"
+    issuerVaultKubernetesAuthEnabled: "true"
+    # Set via --set-literal in the deploy workflow
+    # (secret: ISSUER_NODE_VAULT_KUBERNETES_AUTH_ROLE).
+    issuerVaultKubernetesAuthRole: ""
     issuerCredentialStatusPublishingKeyPath: pbkey
     issuerIpfsGatewayUrl: https://ipfs-proxy-cache.privado.id
     issuerKMSProviderLocalStorageFilePath: /localstoragekeys
     issuerName: issuer-node-api-configmap
+
+# The Vault kubernetes auth role binds to this service account.
+serviceAccount:
+  create: true
 
 notificationsIssuerNode:
   deployment:

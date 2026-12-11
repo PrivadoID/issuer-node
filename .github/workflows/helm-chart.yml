@@ -1,0 +1,24 @@
+name: Helm chart
+
+on:
+  push:
+    paths:
+      - 'k8s/helm/**'
+      - '.github/workflows/helm-chart.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  chart:
+    name: Lint and render the chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.3
+
+      - name: Check chart render rules
+        run: k8s/helm/test-chart.sh

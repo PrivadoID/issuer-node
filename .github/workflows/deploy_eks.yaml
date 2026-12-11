@@ -49,15 +49,19 @@ jobs:
         id: config
         run: |
           if [ "${{ github.ref_name }}" = "main" ]; then
-            echo "ecr_backend=${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/issuer_node_backend_demo" >> "$GITHUB_OUTPUT"
-            echo "ecr_ui=${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/issuer_node_ui_demo" >> "$GITHUB_OUTPUT"
-            echo "values_file=k8s/helm/values-main.yaml" >> "$GITHUB_OUTPUT"
-            echo "routers_path=k8s/routers/main" >> "$GITHUB_OUTPUT"
+            {
+              echo "ecr_backend=${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/issuer_node_backend_demo"
+              echo "ecr_ui=${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/issuer_node_ui_demo"
+              echo "values_file=k8s/helm/values-main.yaml"
+              echo "routers_path=k8s/routers/main"
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "ecr_backend=${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/issuer_node_backend_testing" >> "$GITHUB_OUTPUT"
-            echo "ecr_ui=${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/issuer_node_ui_testing" >> "$GITHUB_OUTPUT"
-            echo "values_file=k8s/helm/values-develop.yaml" >> "$GITHUB_OUTPUT"
-            echo "routers_path=k8s/routers/develop" >> "$GITHUB_OUTPUT"
+            {
+              echo "ecr_backend=${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/issuer_node_backend_testing"
+              echo "ecr_ui=${{ env.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/issuer_node_ui_testing"
+              echo "values_file=k8s/helm/values-develop.yaml"
+              echo "routers_path=k8s/routers/develop"
+            } >> "$GITHUB_OUTPUT"
           fi
 
       - name: Configure AWS credentials
@@ -78,7 +82,7 @@ jobs:
           set -e
           if [ $status -eq 0 ]; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-          elif echo "$output" | grep -q "ImageNotFoundException"; then
+          elif grep -q "ImageNotFoundException" <<< "$output"; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
           else
             echo "::error::ECR check failed (backend): $output"; exit 1
@@ -96,7 +100,7 @@ jobs:
           set -e
           if [ $status -eq 0 ]; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-          elif echo "$output" | grep -q "ImageNotFoundException"; then
+          elif grep -q "ImageNotFoundException" <<< "$output"; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
           else
             echo "::error::ECR check failed (ui): $output"; exit 1
@@ -325,7 +329,18 @@ jobs:
           SECRET_VAULT_AUTH_PASSWORD: ${{ secrets.ISSUER_NODE_VAULT_AUTH_PASSWORD }}
           SECRET_KEY_STORE_ADDRESS: ${{ secrets.ISSUER_NODE_KEY_STORE_ADDRESS }}
           SECRET_RESOLVER_FILE: ${{ secrets.ISSUER_NODE_RESOLVER_FILE }}
+          SECRET_VAULT_KUBERNETES_AUTH_ROLE: ${{ secrets.ISSUER_NODE_VAULT_KUBERNETES_AUTH_ROLE }}
+          SECRET_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH: ${{ secrets.ISSUER_NODE_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH }}
         run: |
+          # Optional values: an empty secret adds no flag, so the values
+          # file applies.
+          optional_args=()
+          if [ -n "$SECRET_VAULT_KUBERNETES_AUTH_ROLE" ]; then
+            optional_args+=(--set-literal apiIssuerNode.configMap.issuerVaultKubernetesAuthRole="$SECRET_VAULT_KUBERNETES_AUTH_ROLE")
+          fi
+          if [ -n "$SECRET_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH" ]; then
+            optional_args+=(--set-literal apiIssuerNode.configMap.issuerKeyStorePluginIden3MountPath="$SECRET_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH")
+          fi
           helm upgrade --install "issuer-node-${{ github.ref_name }}" ./k8s/helm \
             -f ${{ needs.check-images.outputs.values_file }} \
             -n billions \
@@ -340,4 +355,5 @@ jobs:
             --set-literal apiIssuerNode.configMap.issuerRedisUrl="$SECRET_CACHE_URL" \
             --set-literal global.vaultpwd="$SECRET_VAULT_AUTH_PASSWORD" \
             --set-literal issuerResolverFile="$SECRET_RESOLVER_FILE" \
+            "${optional_args[@]}" \
             --wait --timeout 10m

@@ -175,6 +175,41 @@ app: {{ .Values.uiIssuerNode.deployment.labels.app }}
 {{- printf "%s-%s%s" .Release.Name .Release.Namespace "-service-account" -}}
 {{- end -}}
 
+{{/*
+Service account of the backend pods. Separate from helpers.serviceAccountName,
+which the vault/postgres/redis subcharts use.
+*/}}
+{{- define "privadoid-issuer.backendServiceAccountName" -}}
+{{- default .Release.Name .Values.serviceAccount.name | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+Pod spec fields that run a backend pod as the chart service account.
+Renders nothing unless serviceAccount.create is true.
+*/}}
+{{- define "privadoid-issuer.backendServiceAccount" -}}
+{{- if .Values.serviceAccount.create -}}
+serviceAccountName: {{ include "privadoid-issuer.backendServiceAccountName" . }}
+automountServiceAccountToken: true
+{{- end -}}
+{{- end }}
+
+{{/*
+Parse a boolean value the way Go strconv.ParseBool does, so the chart checks
+match what the issuer node reads. Pass (dict "name" <value path> "value" <value>).
+Renders "true" or "false"; an empty value is "false".
+*/}}
+{{- define "privadoid-issuer.parseBool" -}}
+{{- $v := toString (.value | default "") -}}
+{{- if has $v (list "1" "t" "T" "true" "TRUE" "True") -}}
+true
+{{- else if has $v (list "" "0" "f" "F" "false" "FALSE" "False") -}}
+false
+{{- else -}}
+{{- fail (printf "%s must be a boolean, got %q" .name $v) -}}
+{{- end -}}
+{{- end }}
+
 {{- define "privadoid-issuer.api.fullname" -}}
 {{- printf "%s-api" .Release.Name }}
 {{- end }}
