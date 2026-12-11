@@ -275,27 +275,27 @@
 - Modify: `k8s/helm/values.yaml`
 - Modify: `k8s/helm/values-develop.yaml`
 
-- [ ] add the `privadoid-issuer.serviceAccountName` helper (do not touch
+- [x] add the `privadoid-issuer.serviceAccountName` helper (do not touch
       `helpers.serviceAccountName`) and a `ServiceAccount` template gated by
       `serviceAccount.create`, with optional annotations
-- [ ] when `serviceAccount.create` is true, set `serviceAccountName` and
+- [x] when `serviceAccount.create` is true, set `serviceAccountName` and
       `automountServiceAccountToken: true` on the api, notifications and
       pending-publisher pods (never on the UI pod)
-- [ ] render the four `ISSUER_VAULT_KUBERNETES_*` keys in the api configmap;
+- [x] render the four `ISSUER_VAULT_KUBERNETES_*` keys in the api configmap;
       add `required` and quoting for the iden3 mount path and the role (see
       Helm values); add defaults to `values.yaml` (`serviceAccount.create:
       false`, k8s auth off)
-- [ ] `values-develop.yaml`: `serviceAccount.create: true`,
+- [x] `values-develop.yaml`: `serviceAccount.create: true`,
       `issuerVaultUserpassAuthEnabled: "false"`,
       `issuerVaultKubernetesAuthEnabled: "true"`; leave role and iden3 mount
       path empty (they come from secrets); `values-main.yaml` unchanged
-- [ ] verify with `helm lint` and `helm template` (dummy API-auth values):
+- [x] verify with `helm lint` and `helm template` (dummy API-auth values):
       default values render no ServiceAccount and no `serviceAccountName`;
       develop values with role and mount set render the SA, the three pods
       reference it, the UI pod does not, and the configmap holds the new keys;
       develop values without role or mount fail with the `required` message;
       subchart pods keep their existing SA name
-- [ ] run the checks - must pass before task 6
+- [x] run the checks - must pass before task 6
 
 ### Task 6: Deploy workflow secrets
 

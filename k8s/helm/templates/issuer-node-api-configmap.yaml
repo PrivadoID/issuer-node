@@ -25,7 +25,12 @@ data:
   ISSUER_API_AUTH_JWT_SECRET: {{ required "Set apiIssuerNode.configMap.issuerApiAuthJwtSecret (signs the API tokens; at least 32 bytes, e.g. openssl rand -base64 32)" .Values.apiIssuerNode.configMap.issuerApiAuthJwtSecret | quote }}
   ISSUER_API_AUTH_TOKEN_TTL: {{ .Values.apiIssuerNode.configMap.issuerApiAuthTokenTtl | quote }}
   {{- end }}
-  ISSUER_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH: {{ .Values.apiIssuerNode.configMap.issuerKeyStorePluginIden3MountPath }}
+  {{- $kmsProviders := list .Values.apiIssuerNode.configMap.issuerKMSBJJProvider .Values.apiIssuerNode.configMap.issuerKMSETHProvider .Values.apiIssuerNode.configMap.issuerKMSSOLProvider }}
+  {{- $iden3MountPath := .Values.apiIssuerNode.configMap.issuerKeyStorePluginIden3MountPath | default "" }}
+  {{- if has "vault" $kmsProviders }}
+  {{- $iden3MountPath = required "Set apiIssuerNode.configMap.issuerKeyStorePluginIden3MountPath (Vault iden3 plugin mount; a KMS provider is vault)" $iden3MountPath }}
+  {{- end }}
+  ISSUER_KEY_STORE_PLUGIN_IDEN3_MOUNT_PATH: {{ $iden3MountPath | quote }}
   ISSUER_REVERSE_HASH_SERVICE_ENABLED: {{ .Values.apiIssuerNode.configMap.issuerReverseHashServiceEnabled | quote }}
   ISSUER_CIRCUIT_PATH: {{ .Values.apiIssuerNode.configMap.issuerCircuitPath | quote}}
   ISSUER_CACHE_URL: {{ .Values.apiIssuerNode.configMap.issuerRedisUrl }}
@@ -34,8 +39,26 @@ data:
   ISSUER_DB_PORT: {{ .Values.apiIssuerNode.configMap.issuerDbPort | quote }}
   ISSUER_DB_USER: {{ .Values.apiIssuerNode.configMap.issuerDbUser }}
   ISSUER_KEY_STORE_PORT: {{ .Values.apiIssuerNode.configMap.issuerKeyStorePort | quote }}
-  ISSUER_VAULT_USERPASS_AUTH_ENABLED: {{ .Values.apiIssuerNode.configMap.issuerVaultUserpassAuthEnabled | quote }}
+  {{- $userpassAuth := include "privadoid-issuer.parseBool" (dict "name" "apiIssuerNode.configMap.issuerVaultUserpassAuthEnabled" "value" .Values.apiIssuerNode.configMap.issuerVaultUserpassAuthEnabled) }}
+  {{- $kubernetesAuth := include "privadoid-issuer.parseBool" (dict "name" "apiIssuerNode.configMap.issuerVaultKubernetesAuthEnabled" "value" .Values.apiIssuerNode.configMap.issuerVaultKubernetesAuthEnabled) }}
+  ISSUER_VAULT_USERPASS_AUTH_ENABLED: {{ $userpassAuth | quote }}
+  {{- if eq $userpassAuth "true" }}
   ISSUER_VAULT_USERPASS_AUTH_PASSWORD: {{ .Values.global.vaultpwd | quote }}
+  {{- end }}
+  {{- $kubernetesAuthRole := .Values.apiIssuerNode.configMap.issuerVaultKubernetesAuthRole | default "" }}
+  {{- if eq $kubernetesAuth "true" }}
+  {{- $kubernetesAuthRole = required "Set apiIssuerNode.configMap.issuerVaultKubernetesAuthRole (Vault kubernetes auth role; kubernetes auth is enabled)" $kubernetesAuthRole }}
+  {{- if eq $userpassAuth "true" }}
+  {{- fail "Set apiIssuerNode.configMap.issuerVaultUserpassAuthEnabled to \"false\" when issuerVaultKubernetesAuthEnabled is true; the issuer node refuses both" }}
+  {{- end }}
+  {{- if not .Values.serviceAccount.create }}
+  {{- fail "Set serviceAccount.create=true when issuerVaultKubernetesAuthEnabled is true; the Vault role binds to that service account" }}
+  {{- end }}
+  {{- end }}
+  ISSUER_VAULT_KUBERNETES_AUTH_ENABLED: {{ $kubernetesAuth | quote }}
+  ISSUER_VAULT_KUBERNETES_AUTH_ROLE: {{ $kubernetesAuthRole | quote }}
+  ISSUER_VAULT_KUBERNETES_AUTH_MOUNT_PATH: {{ .Values.apiIssuerNode.configMap.issuerVaultKubernetesAuthMountPath | quote }}
+  ISSUER_VAULT_KUBERNETES_TOKEN_PATH: {{ .Values.apiIssuerNode.configMap.issuerVaultKubernetesTokenPath | quote }}
   ISSUER_CREDENTIAL_STATUS_PUBLISHING_KEY_PATH : {{ .Values.apiIssuerNode.configMap.issuerCredentialStatusPublishingKeyPath | quote }}
   ISSUER_RESOLVER_FILE : {{ .Values.issuerResolverFile | quote }}
   ISSUER_IPFS_GATEWAY_URL: {{ .Values.apiIssuerNode.configMap.issuerIpfsGatewayUrl | quote }}

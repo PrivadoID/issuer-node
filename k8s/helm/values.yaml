@@ -79,10 +79,24 @@ apiIssuerNode:
     issuerServerPort: "3001"
     issuerName: issuer-node-api-configmap
     issuerVaultUserpassAuthEnabled: "true"
+    # Log in to Vault with the pod's service account token; needs
+    # serviceAccount.create, a role and userpass off.
+    issuerVaultKubernetesAuthEnabled: "false"
+    issuerVaultKubernetesAuthRole: ""
+    issuerVaultKubernetesAuthMountPath: kubernetes
+    issuerVaultKubernetesTokenPath: /var/run/secrets/kubernetes.io/serviceaccount/token
     issuerCredentialStatusPublishingKeyPath: pbkey
     issuerIpfsGatewayUrl: https://gateway.pinata.cloud
     issuerKMSProviderLocalStorageFilePath: /localstoragekeys
   
+# Dedicated service account for the api, notifications and pending-publisher pods.
+# Off: the pods keep the namespace default service account.
+serviceAccount:
+  create: false
+  # Defaults to the release name; the Vault kubernetes auth role binds to this name.
+  name: ""
+  annotations: {}
+
 notificationsIssuerNode:
   deployment:
     replicaCount: 1
