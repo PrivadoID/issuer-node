@@ -1,12 +1,21 @@
 package config
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/polygonid/sh-id-platform/internal/providers"
 )
 
 type envVarsT map[string]string
@@ -345,7 +354,209 @@ func initVariables(t *testing.T) envVarsT {
 func loadEnvironmentVariables(t *testing.T, envVars envVarsT) {
 	t.Helper()
 	for key, value := range envVars {
-		err := os.Setenv(key, value)
-		assert.NoError(t, err)
+		t.Setenv(key, value)
+	}
+}
+
+func TestConfiguration_sanitizeVaultAuth(t *testing.T) {
+	const addr = "https://vault.example.com"
+	vaultProviders := func(ks KeyStore) KeyStore {
+		ks.Address = addr
+		ks.BJJProvider, ks.ETHProvider, ks.SOLProvider = Vault, LocalStorage, LocalStorage
+		return ks
+	}
+	for _, tc := range []struct {
+		name     string
+		keyStore KeyStore
+		wantErr  string
+	}{
+		{name: "token", keyStore: vaultProviders(KeyStore{Token: "token"})},
+		{name: "userpass", keyStore: vaultProviders(KeyStore{VaultUserPassAuthEnabled: true, VaultUserPassAuthPassword: "pass"})},
+		{name: "token and userpass", keyStore: vaultProviders(KeyStore{Token: "token", VaultUserPassAuthEnabled: true, VaultUserPassAuthPassword: "pass"})},
+		{
+			name:     "userpass without password",
+			keyStore: vaultProviders(KeyStore{VaultUserPassAuthEnabled: true}),
+			wantErr:  "ISSUER_VAULT_USERPASS_AUTH_PASSWORD must be set",
+		},
+		{
+			name:     "no address",
+			keyStore: KeyStore{Token: "token", BJJProvider: Vault, ETHProvider: LocalStorage, SOLProvider: LocalStorage},
+			wantErr:  "ISSUER_KEY_STORE_ADDRESS must be set",
+		},
+		{name: "kubernetes", keyStore: vaultProviders(KeyStore{VaultKubernetesAuthEnabled: true, VaultKubernetesAuthRole: "role"})},
+		{name: "token and kubernetes", keyStore: vaultProviders(KeyStore{Token: "token", VaultKubernetesAuthEnabled: true, VaultKubernetesAuthRole: "role"})},
+		{
+			name:     "userpass and kubernetes",
+			keyStore: vaultProviders(KeyStore{VaultUserPassAuthEnabled: true, VaultUserPassAuthPassword: "pass", VaultKubernetesAuthEnabled: true, VaultKubernetesAuthRole: "role"}),
+			wantErr:  "cannot both be true",
+		},
+		{
+			name:     "kubernetes without role",
+			keyStore: vaultProviders(KeyStore{VaultKubernetesAuthEnabled: true}),
+			wantErr:  "ISSUER_VAULT_KUBERNETES_AUTH_ROLE must be set",
+		},
+		{name: "nothing set with vault provider", keyStore: vaultProviders(KeyStore{}), wantErr: "ISSUER_KEY_STORE_TOKEN must be set"},
+		{
+			name:     "nothing set with eth vault provider",
+			keyStore: KeyStore{Address: addr, BJJProvider: LocalStorage, ETHProvider: Vault, SOLProvider: LocalStorage},
+			wantErr:  "ISSUER_KEY_STORE_TOKEN must be set",
+		},
+		{
+			name:     "nothing set with sol vault provider",
+			keyStore: KeyStore{Address: addr, BJJProvider: LocalStorage, ETHProvider: LocalStorage, SOLProvider: Vault},
+			wantErr:  "ISSUER_KEY_STORE_TOKEN must be set",
+		},
+		{name: "nothing set with localstorage providers", keyStore: KeyStore{BJJProvider: LocalStorage, ETHProvider: LocalStorage, SOLProvider: LocalStorage}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Configuration{
+				ServerUrl:                "https://issuer.example.com",
+				ServerMaxRequestBodySize: 1024,
+				KeyStore:                 tc.keyStore,
+			}
+			err := cfg.sanitize(context.Background())
+			if tc.wantErr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestLoadVaultKubernetesAuth(t *testing.T) {
+	kubernetesVars := []string{
+		"ISSUER_VAULT_KUBERNETES_AUTH_ENABLED",
+		"ISSUER_VAULT_KUBERNETES_AUTH_ROLE",
+		"ISSUER_VAULT_KUBERNETES_AUTH_MOUNT_PATH",
+		"ISSUER_VAULT_KUBERNETES_TOKEN_PATH",
+	}
+
+	t.Run("defaults", func(t *testing.T) {
+		loadEnvironmentVariables(t, initVariables(t))
+		for _, name := range kubernetesVars {
+			t.Setenv(name, "")
+			require.NoError(t, os.Unsetenv(name))
+		}
+		cfg, err := Load()
+		require.NoError(t, err)
+		assert.False(t, cfg.KeyStore.VaultKubernetesAuthEnabled)
+		assert.Empty(t, cfg.KeyStore.VaultKubernetesAuthRole)
+		assert.Equal(t, "kubernetes", cfg.KeyStore.VaultKubernetesAuthMountPath)
+		assert.Equal(t, "/var/run/secrets/kubernetes.io/serviceaccount/token", cfg.KeyStore.VaultKubernetesTokenPath)
+	})
+
+	t.Run("explicit values", func(t *testing.T) {
+		envVars := initVariables(t)
+		envVars["ISSUER_VAULT_USERPASS_AUTH_ENABLED"] = "false"
+		envVars["ISSUER_KMS_BJJ_PROVIDER"] = Vault
+		loadEnvironmentVariables(t, envVars)
+		t.Setenv("ISSUER_VAULT_KUBERNETES_AUTH_ENABLED", "true")
+		t.Setenv("ISSUER_VAULT_KUBERNETES_AUTH_ROLE", "issuer")
+		t.Setenv("ISSUER_VAULT_KUBERNETES_AUTH_MOUNT_PATH", "k8s")
+		t.Setenv("ISSUER_VAULT_KUBERNETES_TOKEN_PATH", "/tmp/token")
+		t.Setenv("ISSUER_VAULT_USERPASS_AUTH_PASSWORD", "userpass-password")
+		t.Setenv("ISSUER_VAULT_TLS_ENABLED", "true")
+		t.Setenv("ISSUER_VAULT_TLS_CERT_PATH", "/tmp/ca.pem")
+		cfg, err := Load()
+		require.NoError(t, err)
+		assert.True(t, cfg.KeyStore.VaultKubernetesAuthEnabled)
+		assert.Equal(t, "issuer", cfg.KeyStore.VaultKubernetesAuthRole)
+		assert.Equal(t, "k8s", cfg.KeyStore.VaultKubernetesAuthMountPath)
+		assert.Equal(t, "/tmp/token", cfg.KeyStore.VaultKubernetesTokenPath)
+
+		assert.Equal(t, providers.Config{
+			Address:                 cfg.KeyStore.Address,
+			UserPassAuthEnabled:     false,
+			Token:                   cfg.KeyStore.Token,
+			Pass:                    "userpass-password",
+			TLSEnabled:              true,
+			CertPath:                "/tmp/ca.pem",
+			KubernetesAuthEnabled:   true,
+			KubernetesAuthRole:      "issuer",
+			KubernetesAuthMountPath: "k8s",
+			KubernetesTokenPath:     "/tmp/token",
+		}, cfg.KeyStore.VaultProviderConfig())
+	})
+
+	t.Run("kubernetes without role fails", func(t *testing.T) {
+		envVars := initVariables(t)
+		envVars["ISSUER_VAULT_USERPASS_AUTH_ENABLED"] = "false"
+		envVars["ISSUER_KMS_BJJ_PROVIDER"] = Vault
+		loadEnvironmentVariables(t, envVars)
+		t.Setenv("ISSUER_VAULT_KUBERNETES_AUTH_ENABLED", "true")
+		t.Setenv("ISSUER_VAULT_KUBERNETES_AUTH_ROLE", "")
+		_, err := Load()
+		assert.ErrorContains(t, err, "ISSUER_VAULT_KUBERNETES_AUTH_ROLE must be set")
+	})
+}
+
+// clearVaultEnv keeps vault.DefaultConfig from picking up the developer's
+// VAULT_* settings.
+func clearVaultEnv(t *testing.T) {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "VAULT_") {
+			t.Setenv(name, "")
+			require.NoError(t, os.Unsetenv(name))
+		}
+	}
+}
+
+// newFakeVault answers userpass and kubernetes logins with a renewable
+// token and counts logins and token renewals.
+func newFakeVault(t *testing.T) (srv *httptest.Server, logins, renews *atomic.Int32) {
+	t.Helper()
+	logins, renews = &atomic.Int32{}, &atomic.Int32{}
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/userpass/login/issuernode", "/v1/auth/kubernetes/login":
+			logins.Add(1)
+		case "/v1/auth/token/renew-self":
+			renews.Add(1)
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			"auth": map[string]any{"client_token": "test-client-token", "renewable": true, "lease_duration": 3600},
+		}))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, logins, renews
+}
+
+func TestKeyStoreConfig_VaultLoginOnceThenRenew(t *testing.T) {
+	clearVaultEnv(t)
+	tokenPath := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(tokenPath, []byte("jwt"), 0o600))
+
+	for _, tc := range []struct {
+		name     string
+		keyStore KeyStore
+	}{
+		{name: "userpass", keyStore: KeyStore{VaultUserPassAuthEnabled: true, VaultUserPassAuthPassword: "secret"}},
+		{name: "kubernetes", keyStore: KeyStore{VaultKubernetesAuthEnabled: true, VaultKubernetesAuthRole: "role", VaultKubernetesTokenPath: tokenPath}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, logins, renews := newFakeVault(t)
+			ks := tc.keyStore
+			ks.Address = srv.URL
+			ks.PluginIden3MountPath = "iden3"
+			ks.BJJProvider, ks.ETHProvider, ks.SOLProvider = Vault, Vault, Vault
+			cfg := &Configuration{KeyStore: ks}
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			_, err := KeyStoreConfig(ctx, cfg)
+			require.NoError(t, err)
+
+			// The renew loop starts from the startup login instead of
+			// logging in again.
+			require.Eventually(t, func() bool { return renews.Load() > 0 }, 2*time.Second, 5*time.Millisecond)
+			assert.EqualValues(t, 1, logins.Load())
+		})
 	}
 }

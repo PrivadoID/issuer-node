@@ -247,19 +247,20 @@
 - Modify: `cmd/notifications/main.go`
 - Modify: `cmd/pending_publisher/main.go`
 
-- [ ] add the four `ISSUER_VAULT_KUBERNETES_*` fields with defaults to
+- [x] add the four `ISSUER_VAULT_KUBERNETES_*` fields with defaults to
       `KeyStore`
-- [ ] rewrite the Vault check in `sanitize` per "Validation rules" (only when a
+- [x] rewrite the Vault check in `sanitize` per "Validation rules" (only when a
       provider is `vault`, precedence kept)
-- [ ] `KeyStoreConfig`: start `RenewToken` for userpass and kubernetes
-- [ ] pass the new fields into `providers.Config` in the three `cmd` binaries
-- [ ] write table-driven tests for `sanitize`, each row from a valid base
+- [x] `KeyStoreConfig`: start `RenewToken` for userpass and kubernetes
+      (already done in task 2: it starts whenever the auth factory is non-nil)
+- [x] pass the new fields into `providers.Config` in the three `cmd` binaries
+- [x] write table-driven tests for `sanitize`, each row from a valid base
       config (server URL, body size) with explicit providers: token /
       userpass / token+userpass (succeeds) / kubernetes / userpass+kubernetes
       (fails) / kubernetes without role (fails) / nothing set with a vault
       provider (fails) / nothing set with `localstorage` providers (succeeds)
-- [ ] write tests that env vars load into `KeyStore` with the right defaults
-- [ ] run `go test ./internal/config/... ./internal/providers/...` and
+- [x] write tests that env vars load into `KeyStore` with the right defaults
+- [x] run `go test ./internal/config/... ./internal/providers/...` and
       `golangci-lint run` - must pass before task 5
 
 ### Task 5: Helm chart service account and env vars

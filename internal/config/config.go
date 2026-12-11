@@ -155,6 +155,51 @@ type KeyStore struct {
 	VaultUserPassAuthPassword    string `env:"ISSUER_VAULT_USERPASS_AUTH_PASSWORD"`
 	TLSEnabled                   bool   `env:"ISSUER_VAULT_TLS_ENABLED"`
 	CertPath                     string `env:"ISSUER_VAULT_TLS_CERT_PATH"`
+	VaultKubernetesAuthEnabled   bool   `env:"ISSUER_VAULT_KUBERNETES_AUTH_ENABLED" envDefault:"false"`
+	VaultKubernetesAuthRole      string `env:"ISSUER_VAULT_KUBERNETES_AUTH_ROLE"`
+	VaultKubernetesAuthMountPath string `env:"ISSUER_VAULT_KUBERNETES_AUTH_MOUNT_PATH" envDefault:"kubernetes"`
+	VaultKubernetesTokenPath     string `env:"ISSUER_VAULT_KUBERNETES_TOKEN_PATH" envDefault:"/var/run/secrets/kubernetes.io/serviceaccount/token"`
+}
+
+// usesVault reports whether any KMS provider keeps keys in Vault.
+func (k KeyStore) usesVault() bool {
+	return k.BJJProvider == Vault || k.ETHProvider == Vault || k.SOLProvider == Vault
+}
+
+// validateVaultAuth checks the Vault settings that the provider also checks,
+// so that errors name the environment variables. Kubernetes and userpass
+// auth cannot both be enabled; a token is ignored when either is enabled.
+func (k KeyStore) validateVaultAuth() error {
+	switch {
+	case k.Address == "":
+		return errors.New("ISSUER_KEY_STORE_ADDRESS must be set when a KMS provider uses vault")
+	case k.VaultKubernetesAuthEnabled && k.VaultUserPassAuthEnabled:
+		return errors.New("ISSUER_VAULT_KUBERNETES_AUTH_ENABLED and ISSUER_VAULT_USERPASS_AUTH_ENABLED cannot both be true")
+	case k.VaultKubernetesAuthEnabled && k.VaultKubernetesAuthRole == "":
+		return errors.New("ISSUER_VAULT_KUBERNETES_AUTH_ROLE must be set when vault kubernetes auth is enabled")
+	case k.VaultUserPassAuthEnabled && k.VaultUserPassAuthPassword == "":
+		return errors.New("ISSUER_VAULT_USERPASS_AUTH_PASSWORD must be set when vault userpass auth is enabled")
+	case !k.VaultKubernetesAuthEnabled && !k.VaultUserPassAuthEnabled && k.Token == "":
+		return errors.New("ISSUER_KEY_STORE_TOKEN must be set when neither vault userpass nor kubernetes auth is enabled")
+	}
+	return nil
+}
+
+// VaultProviderConfig builds the Vault client configuration from the key
+// store settings.
+func (k KeyStore) VaultProviderConfig() providers.Config {
+	return providers.Config{
+		UserPassAuthEnabled:     k.VaultUserPassAuthEnabled,
+		Pass:                    k.VaultUserPassAuthPassword,
+		Address:                 k.Address,
+		Token:                   k.Token,
+		TLSEnabled:              k.TLSEnabled,
+		CertPath:                k.CertPath,
+		KubernetesAuthEnabled:   k.VaultKubernetesAuthEnabled,
+		KubernetesAuthRole:      k.VaultKubernetesAuthRole,
+		KubernetesAuthMountPath: k.VaultKubernetesAuthMountPath,
+		KubernetesTokenPath:     k.VaultKubernetesTokenPath,
+	}
 }
 
 // UniversalDIDResolver defines the universal DID resolver
@@ -273,9 +318,10 @@ func (c *Configuration) sanitize(ctx context.Context) error {
 	if c.ServerMaxRequestBodySize <= 0 {
 		return fmt.Errorf("ISSUER_SERVER_MAX_REQUEST_BODY_SIZE must be a positive number of bytes, got %d", c.ServerMaxRequestBodySize)
 	}
-	if c.KeyStore.Token == "" && !c.KeyStore.VaultUserPassAuthEnabled {
-		log.Error(ctx, "a vault token must be provided or vault userpass auth must be enabled", "vaultUserPassAuthEnabled", c.KeyStore.VaultUserPassAuthEnabled)
-		return fmt.Errorf("a vault token must be provided or vault userpass auth must be enabled")
+	if c.KeyStore.usesVault() {
+		if err := c.KeyStore.validateVaultAuth(); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -436,21 +482,20 @@ func checkEnvVars(ctx context.Context, cfg *Configuration) error {
 }
 
 // KeyStoreConfig initializes the key store
-func KeyStoreConfig(ctx context.Context, cfg *Configuration, vaultCfg providers.Config) (*kms.KMS, error) {
+func KeyStoreConfig(ctx context.Context, cfg *Configuration) (*kms.KMS, error) {
 	var (
 		vaultCli *vault.Client
 		vaultErr error
 	)
-	if cfg.KeyStore.BJJProvider == Vault || cfg.KeyStore.ETHProvider == Vault || cfg.KeyStore.SOLProvider == Vault {
+	if cfg.KeyStore.usesVault() {
 		log.Info(ctx, "using vault key provider")
 		var (
 			newAuth    providers.AuthFactory
 			firstLogin *vault.Secret
 		)
-		vaultCli, newAuth, firstLogin, vaultErr = providers.NewVaultClientWithAuth(ctx, vaultCfg)
+		vaultCli, newAuth, firstLogin, vaultErr = providers.NewVaultClientWithAuth(ctx, cfg.KeyStore.VaultProviderConfig())
 		if vaultErr != nil {
-			log.Error(ctx, "cannot initialize vault client", "err", vaultErr)
-			return nil, vaultErr
+			return nil, fmt.Errorf("cannot initialize vault client: %w", vaultErr)
 		}
 
 		if newAuth != nil {
