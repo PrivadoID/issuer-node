@@ -7,6 +7,7 @@ import (
 	"time"
 
 	vault "github.com/hashicorp/vault/api"
+	"github.com/hashicorp/vault/api/auth/kubernetes"
 	auth2 "github.com/hashicorp/vault/api/auth/userpass"
 
 	"github.com/polygonid/sh-id-platform/internal/log"
@@ -16,6 +17,7 @@ const (
 	increment = 1440
 	user      = "issuernode"
 
+	renewMinBackoff = time.Second
 	renewMaxBackoff = 30 * time.Second
 	backoffFactor   = 2
 	// Re-login after this share of a non-renewable token's TTL.
@@ -23,19 +25,30 @@ const (
 	ttlWaitDenominator = 3
 )
 
+// defaultKubernetesTokenPath is the in-pod service account token; a var so
+// tests do not depend on the host filesystem.
+var defaultKubernetesTokenPath = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+
 // HTTPClientTimeout http client timeout TODO: move to config
 const HTTPClientTimeout = 10 * time.Second
 
 // Config vault configuration
-// If UserPassAuthEnabled is true, then vault client will be created with userpass auth and Pass must be provided
+// Kubernetes (KubernetesAuthRole required) and userpass (Pass required) auth
+// cannot both be enabled; the static Token is used only when neither is.
+// Empty KubernetesAuthMountPath and KubernetesTokenPath use the defaults
+// ("kubernetes" and the in-pod service account token).
 type Config struct {
-	Address             string
-	UserPassAuthEnabled bool
-	Token               string
-	Pass                string
-	TLSEnabled          bool
-	CertPath            string
-	MountPath           string
+	Address                 string
+	UserPassAuthEnabled     bool
+	Token                   string
+	Pass                    string
+	TLSEnabled              bool
+	CertPath                string
+	MountPath               string
+	KubernetesAuthEnabled   bool
+	KubernetesAuthRole      string
+	KubernetesAuthMountPath string
+	KubernetesTokenPath     string
 }
 
 // AuthFactory creates a fresh vault.AuthMethod for each login, so credentials
@@ -52,36 +65,71 @@ func VaultClient(ctx context.Context, cfg Config) (*vault.Client, error) {
 // methods, logs in once. It returns the auth factory and the login secret
 // to pass to RenewToken; both are nil for static token auth.
 func NewVaultClientWithAuth(ctx context.Context, cfg Config) (*vault.Client, AuthFactory, *vault.Secret, error) {
-	if cfg.UserPassAuthEnabled {
-		log.Info(ctx, "Vault userpass auth enabled")
+	switch {
+	case cfg.KubernetesAuthEnabled && cfg.UserPassAuthEnabled:
+		return nil, nil, nil, errors.New("vault kubernetes and userpass auth cannot both be enabled")
+	case cfg.KubernetesAuthEnabled:
+		log.Info(ctx, "vault kubernetes auth enabled")
+		if cfg.KubernetesAuthRole == "" {
+			return nil, nil, nil, errors.New("vault kubernetes auth enabled but role not provided")
+		}
+		return newVaultClientWithAuthMethod(ctx, cfg, "kubernetes", newKubernetesAuthFactory(cfg))
+	case cfg.UserPassAuthEnabled:
+		log.Info(ctx, "vault userpass auth enabled")
 		if cfg.Pass == "" {
-			log.Error(ctx, "Vault userpass auth enabled but password not provided")
-			return nil, nil, nil, errors.New("Vault userpass auth enabled but password not provided")
+			return nil, nil, nil, errors.New("vault userpass auth enabled but password not provided")
 		}
 		newAuth := func() (vault.AuthMethod, error) { return newUserpassAuth(cfg.Pass) }
-		client, secret, err := newVaultClientWithLogin(ctx, cfg, newAuth)
-		if err != nil {
-			log.Error(ctx, "cannot init vault client with userpass auth", "err", err)
-			return nil, nil, nil, err
-		}
-		log.Info(ctx, "successfully logged in to vault with userpass auth")
-		return client, newAuth, secret, nil
+		return newVaultClientWithAuthMethod(ctx, cfg, "userpass", newAuth)
 	}
 
-	log.Info(ctx, "Vault userpass auth not enabled")
+	log.Info(ctx, "vault login auth not enabled, using static token")
 	if cfg.Token == "" {
-		log.Error(ctx, "Vault userpass auth not enabled but token not provided")
-		return nil, nil, nil, errors.New("vault userpass auth not enabled but token not provided")
+		return nil, nil, nil, errors.New("vault token not provided and no login auth method enabled")
 	}
-	client, err := newVaultClientWithToken(cfg)
+	client, err := newVaultAPIClient(cfg)
 	if err != nil {
-		log.Error(ctx, "cannot init vault client", "err", err)
 		return nil, nil, nil, err
 	}
+	client.SetToken(cfg.Token)
 	return client, nil, nil, nil
 }
 
-// newVaultAPIClient builds a vault API client with the address, timeout and TLS settings from cfg.
+// newVaultClientWithAuthMethod creates a vault client and logs in with an
+// auth method from newAuth.
+func newVaultClientWithAuthMethod(ctx context.Context, cfg Config, method string, newAuth AuthFactory) (*vault.Client, AuthFactory, *vault.Secret, error) {
+	client, err := newVaultAPIClient(cfg)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	secret, err := loginWith(ctx, client, newAuth)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("vault %s login failed: %w", method, err)
+	}
+	log.Info(ctx, "successfully logged in to vault", "method", method)
+	return client, newAuth, secret, nil
+}
+
+// newKubernetesAuthFactory builds a new KubernetesAuth on every call because
+// NewKubernetesAuth reads the token file only once and the kubelet rotates it.
+func newKubernetesAuthFactory(cfg Config) AuthFactory {
+	var opts []kubernetes.LoginOption
+	if cfg.KubernetesAuthMountPath != "" {
+		opts = append(opts, kubernetes.WithMountPath(cfg.KubernetesAuthMountPath))
+	}
+	tokenPath := cfg.KubernetesTokenPath
+	if tokenPath == "" {
+		tokenPath = defaultKubernetesTokenPath
+	}
+	opts = append(opts, kubernetes.WithServiceAccountTokenPath(tokenPath))
+	return func() (vault.AuthMethod, error) {
+		return kubernetes.NewKubernetesAuth(cfg.KubernetesAuthRole, opts...)
+	}
+}
+
+// newVaultAPIClient builds a vault API client with the address, timeout
+// and TLS settings from cfg.
 func newVaultAPIClient(cfg Config) (*vault.Client, error) {
 	if cfg.Address == "" {
 		return nil, errors.New("vault address is not specified")
@@ -102,35 +150,6 @@ func newVaultAPIClient(cfg Config) (*vault.Client, error) {
 	return vault.NewClient(config)
 }
 
-// newVaultClientWithToken checks vault configuration and creates new vault client
-func newVaultClientWithToken(cfg Config) (*vault.Client, error) {
-	if cfg.Token == "" {
-		return nil, errors.New("vault access token is not specified")
-	}
-
-	client, err := newVaultAPIClient(cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	client.SetToken(cfg.Token)
-	return client, nil
-}
-
-// newVaultClientWithLogin creates a vault client and logs in with an auth method from newAuth.
-func newVaultClientWithLogin(ctx context.Context, cfg Config, newAuth AuthFactory) (*vault.Client, *vault.Secret, error) {
-	client, err := newVaultAPIClient(cfg)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	secret, err := loginWith(ctx, client, newAuth)
-	if err != nil {
-		return nil, nil, err
-	}
-	return client, secret, nil
-}
-
 func newUserpassAuth(pass string) (vault.AuthMethod, error) {
 	return auth2.NewUserpassAuth(user, &auth2.Password{FromString: pass})
 }
@@ -143,32 +162,33 @@ func loginWith(ctx context.Context, client *vault.Client, newAuth AuthFactory) (
 		return nil, fmt.Errorf("cannot create vault auth method: %w", err)
 	}
 
+	// Login fails when the response has no auth data or client token, but
+	// still returns that secret; drop it so the caller logs in again.
 	secret, err := client.Auth().Login(ctx, authMethod)
 	if err != nil {
 		return nil, err
-	}
-	if secret == nil || secret.Auth == nil {
-		return nil, errors.New("vault login returned no auth data")
 	}
 	return secret, nil
 }
 
 // renewParams holds the renew loop timings; tests shorten them.
 type renewParams struct {
+	// minBackoff is the first retry delay and the shortest wait before
+	// re-login with a non-renewable token.
 	minBackoff time.Duration
 	maxBackoff time.Duration
-	// minWait is the shortest wait before re-login with a non-renewable token.
-	minWait time.Duration
 	// ttlUnit converts a lease duration from vault (seconds) to a time.Duration.
 	ttlUnit time.Duration
+	// sleep waits for d and reports false if ctx was done first.
+	sleep func(ctx context.Context, d time.Duration) bool
 }
 
 func defaultRenewParams() renewParams {
 	return renewParams{
-		minBackoff: time.Second,
+		minBackoff: renewMinBackoff,
 		maxBackoff: renewMaxBackoff,
-		minWait:    time.Second,
 		ttlUnit:    time.Second,
+		sleep:      sleepCtx,
 	}
 }
 
@@ -179,7 +199,13 @@ func RenewToken(ctx context.Context, client *vault.Client, newAuth AuthFactory, 
 	renewToken(ctx, client, newAuth, first, defaultRenewParams())
 }
 
+// nextBackoff doubles the retry delay up to maxBackoff.
+func nextBackoff(cur, maxBackoff time.Duration) time.Duration {
+	return min(cur*backoffFactor, maxBackoff)
+}
+
 func renewToken(ctx context.Context, client *vault.Client, newAuth AuthFactory, secret *vault.Secret, p renewParams) {
+	// RenewToken is exported; a nil factory would panic on the first re-login.
 	if newAuth == nil {
 		log.Error(ctx, "vault token renewal needs an auth method; renewal disabled")
 		return
@@ -187,8 +213,8 @@ func renewToken(ctx context.Context, client *vault.Client, newAuth AuthFactory, 
 
 	backoff := p.minBackoff
 	waitBackoff := func() bool {
-		ok := sleepCtx(ctx, backoff)
-		backoff = min(backoff*backoffFactor, p.maxBackoff)
+		ok := p.sleep(ctx, backoff)
+		backoff = nextBackoff(backoff, p.maxBackoff)
 		return ok
 	}
 
@@ -210,7 +236,8 @@ func renewToken(ctx context.Context, client *vault.Client, newAuth AuthFactory, 
 		err := manageTokenLifecycle(ctx, client, secret, p)
 		secret = nil
 		if err != nil {
-			// Wait so that a token that logs in but never renews cannot cause a hot loop.
+			// Wait so that a token that logs in but never renews cannot cause
+			// a hot loop.
 			log.Error(ctx, "vault token lifecycle failed, logging in again", "err", err, "retryIn", backoff)
 			if !waitBackoff() {
 				return
@@ -234,6 +261,8 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 // manageTokenLifecycle returns when the token must be replaced by a new login
 // or ctx is done.
 func manageTokenLifecycle(ctx context.Context, client *vault.Client, token *vault.Secret, p renewParams) error {
+	// The first secret comes from the RenewToken caller and may lack
+	// auth data.
 	if token == nil || token.Auth == nil {
 		return errors.New("vault secret has no auth data")
 	}
@@ -246,9 +275,9 @@ func manageTokenLifecycle(ctx context.Context, client *vault.Client, token *vaul
 			<-ctx.Done()
 			return nil
 		}
-		wait := max(ttl*ttlWaitNumerator/ttlWaitDenominator, p.minWait)
+		wait := max(ttl*ttlWaitNumerator/ttlWaitDenominator, p.minBackoff)
 		log.Info(ctx, "vault token is not renewable, logging in again later", "in", wait)
-		sleepCtx(ctx, wait)
+		p.sleep(ctx, wait)
 		return nil
 	}
 
@@ -260,6 +289,7 @@ func manageTokenLifecycle(ctx context.Context, client *vault.Client, token *vaul
 		return fmt.Errorf("unable to initialize new lifetime watcher for renewing auth token: %w", err)
 	}
 
+	started := time.Now()
 	go watcher.Start()
 	defer watcher.Stop()
 
@@ -272,6 +302,11 @@ func manageTokenLifecycle(ctx context.Context, client *vault.Client, token *vaul
 		case err := <-watcher.DoneCh():
 			if err != nil {
 				return fmt.Errorf("failed to renew vault token: %w", err)
+			}
+			// The watcher ends at once when the TTL is inside its grace
+			// period; report an error so the caller backs off, not hot loops.
+			if time.Since(started) < p.minBackoff {
+				return errors.New("vault token expired right after login")
 			}
 			log.Info(ctx, "vault token can no longer be renewed, logging in again")
 			return nil

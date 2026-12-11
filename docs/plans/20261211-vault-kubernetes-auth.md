@@ -222,21 +222,21 @@
 - Modify: `internal/providers/vault.go`
 - Modify: `internal/providers/vault_test.go`
 
-- [ ] `go get github.com/hashicorp/vault/api/auth/kubernetes` (version
+- [x] `go get github.com/hashicorp/vault/api/auth/kubernetes` (version
       compatible with `vault/api` v1.22.0; verify on the module's releases page)
-- [ ] extend `providers.Config` with `KubernetesAuthEnabled`,
+- [x] extend `providers.Config` with `KubernetesAuthEnabled`,
       `KubernetesAuthRole`, `KubernetesAuthMountPath`, `KubernetesTokenPath`
-- [ ] add the kubernetes `AuthFactory`: each call runs
+- [x] add the kubernetes `AuthFactory`: each call runs
       `kubernetes.NewKubernetesAuth(role, WithMountPath, WithServiceAccountTokenPath)`
       so the token file is read again on every login
-- [ ] select the method in `NewVaultClientWithAuth`: kubernetes → userpass →
+- [x] select the method in `NewVaultClientWithAuth`: kubernetes → userpass →
       token; error if role is empty when kubernetes is enabled
-- [ ] write tests: kubernetes login against a fake Vault checks the request
+- [x] write tests: kubernetes login against a fake Vault checks the request
       path (`auth/<mount>/login`), role and JWT from a temp token file
-- [ ] write tests: token file rewritten between two logins through the renew
+- [x] write tests: token file rewritten between two logins through the renew
       path → second login sends the new JWT
-- [ ] write tests: missing token file, empty role, Vault 403 → errors
-- [ ] run `go test ./internal/providers/...` - must pass before task 4
+- [x] write tests: missing token file, empty role, Vault 403 → errors
+- [x] run `go test ./internal/providers/...` - must pass before task 4
 
 ### Task 4: Wire the configuration
 
