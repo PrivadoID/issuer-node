@@ -443,14 +443,18 @@ func KeyStoreConfig(ctx context.Context, cfg *Configuration, vaultCfg providers.
 	)
 	if cfg.KeyStore.BJJProvider == Vault || cfg.KeyStore.ETHProvider == Vault || cfg.KeyStore.SOLProvider == Vault {
 		log.Info(ctx, "using vault key provider")
-		vaultCli, vaultErr = providers.VaultClient(ctx, vaultCfg)
+		var (
+			newAuth    providers.AuthFactory
+			firstLogin *vault.Secret
+		)
+		vaultCli, newAuth, firstLogin, vaultErr = providers.NewVaultClientWithAuth(ctx, vaultCfg)
 		if vaultErr != nil {
 			log.Error(ctx, "cannot initialize vault client", "err", vaultErr)
 			return nil, vaultErr
 		}
 
-		if vaultCfg.UserPassAuthEnabled {
-			go providers.RenewToken(ctx, vaultCli, vaultCfg)
+		if newAuth != nil {
+			go providers.RenewToken(ctx, vaultCli, newAuth, firstLogin)
 		}
 	}
 

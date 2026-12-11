@@ -15,6 +15,12 @@ import (
 const (
 	increment = 1440
 	user      = "issuernode"
+
+	renewMaxBackoff = 30 * time.Second
+	backoffFactor   = 2
+	// Re-login after this share of a non-renewable token's TTL.
+	ttlWaitNumerator   = 2
+	ttlWaitDenominator = 3
 )
 
 // HTTPClientTimeout http client timeout TODO: move to config
@@ -32,35 +38,47 @@ type Config struct {
 	MountPath           string
 }
 
+// AuthFactory creates a fresh vault.AuthMethod for each login, so credentials
+// that change on disk (rotated tokens) are picked up on re-login.
+type AuthFactory func() (vault.AuthMethod, error)
+
 // VaultClient checks vault configuration and creates new vault client
 func VaultClient(ctx context.Context, cfg Config) (*vault.Client, error) {
-	var vaultCli *vault.Client
-	var err error
+	client, _, _, err := NewVaultClientWithAuth(ctx, cfg)
+	return client, err
+}
+
+// NewVaultClientWithAuth creates a vault client and, for login based auth
+// methods, logs in once. It returns the auth factory and the login secret
+// to pass to RenewToken; both are nil for static token auth.
+func NewVaultClientWithAuth(ctx context.Context, cfg Config) (*vault.Client, AuthFactory, *vault.Secret, error) {
 	if cfg.UserPassAuthEnabled {
 		log.Info(ctx, "Vault userpass auth enabled")
 		if cfg.Pass == "" {
 			log.Error(ctx, "Vault userpass auth enabled but password not provided")
-			return nil, errors.New("Vault userpass auth enabled but password not provided")
+			return nil, nil, nil, errors.New("Vault userpass auth enabled but password not provided")
 		}
-		vaultCli, _, err = newVaultClientWithUserPassAuth(ctx, cfg)
+		newAuth := func() (vault.AuthMethod, error) { return newUserpassAuth(cfg.Pass) }
+		client, secret, err := newVaultClientWithLogin(ctx, cfg, newAuth)
 		if err != nil {
-			log.Error(ctx, "cannot init vault client with userpass auth: ", "err", err)
-			return nil, err
+			log.Error(ctx, "cannot init vault client with userpass auth", "err", err)
+			return nil, nil, nil, err
 		}
-	} else {
-		log.Info(ctx, "Vault userpass auth not enabled")
-		if cfg.Token == "" {
-			log.Error(ctx, "Vault userpass auth not enabled but token not provided")
-			return nil, errors.New("vault userpass auth not enabled but token not provided")
-		}
-		vaultCli, err = newVaultClientWithToken(cfg)
-		if err != nil {
-			log.Error(ctx, "cannot init vault client: ", "err", err)
-			return nil, err
-		}
+		log.Info(ctx, "successfully logged in to vault with userpass auth")
+		return client, newAuth, secret, nil
 	}
 
-	return vaultCli, nil
+	log.Info(ctx, "Vault userpass auth not enabled")
+	if cfg.Token == "" {
+		log.Error(ctx, "Vault userpass auth not enabled but token not provided")
+		return nil, nil, nil, errors.New("vault userpass auth not enabled but token not provided")
+	}
+	client, err := newVaultClientWithToken(cfg)
+	if err != nil {
+		log.Error(ctx, "cannot init vault client", "err", err)
+		return nil, nil, nil, err
+	}
+	return client, nil, nil, nil
 }
 
 // newVaultAPIClient builds a vault API client with the address, timeout and TLS settings from cfg.
@@ -99,26 +117,17 @@ func newVaultClientWithToken(cfg Config) (*vault.Client, error) {
 	return client, nil
 }
 
-// newVaultClientWithUserPassAuth checks vault configuration and creates new vault client with userpass auth
-func newVaultClientWithUserPassAuth(ctx context.Context, cfg Config) (*vault.Client, *vault.Secret, error) {
+// newVaultClientWithLogin creates a vault client and logs in with an auth method from newAuth.
+func newVaultClientWithLogin(ctx context.Context, cfg Config, newAuth AuthFactory) (*vault.Client, *vault.Secret, error) {
 	client, err := newVaultAPIClient(cfg)
 	if err != nil {
-		log.Error(ctx, "error creating vault client with userpass auth", "error", err)
 		return nil, nil, err
 	}
 
-	authMethod, err := newUserpassAuth(cfg.Pass)
-	if err != nil {
-		log.Error(ctx, "error creating userpass auth", "error", err)
-		return nil, nil, err
-	}
-
-	secret, err := login(ctx, client, authMethod)
+	secret, err := loginWith(ctx, client, newAuth)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	log.Info(ctx, "successfully logged in to vault with userpass auth")
 	return client, secret, nil
 }
 
@@ -126,38 +135,120 @@ func newUserpassAuth(pass string) (vault.AuthMethod, error) {
 	return auth2.NewUserpassAuth(user, &auth2.Password{FromString: pass})
 }
 
-func login(ctx context.Context, client *vault.Client, authMethod vault.AuthMethod) (*vault.Secret, error) {
-	secret, err := client.Auth().Login(ctx, authMethod)
+// loginWith logs in with a new auth method from newAuth. On success the
+// client uses the returned token.
+func loginWith(ctx context.Context, client *vault.Client, newAuth AuthFactory) (*vault.Secret, error) {
+	authMethod, err := newAuth()
 	if err != nil {
-		log.Error(ctx, "error logging in to vault", "error", err)
-		return nil, err
+		return nil, fmt.Errorf("cannot create vault auth method: %w", err)
 	}
 
+	secret, err := client.Auth().Login(ctx, authMethod)
+	if err != nil {
+		return nil, err
+	}
+	if secret == nil || secret.Auth == nil {
+		return nil, errors.New("vault login returned no auth data")
+	}
 	return secret, nil
 }
 
-// RenewToken renews token
-func RenewToken(ctx context.Context, client *vault.Client, cfg Config) {
-	for {
-		authMethod, err := newUserpassAuth(cfg.Pass)
-		if err != nil {
-			log.Error(ctx, "error creating userpass auth", "err", err)
+// renewParams holds the renew loop timings; tests shorten them.
+type renewParams struct {
+	minBackoff time.Duration
+	maxBackoff time.Duration
+	// minWait is the shortest wait before re-login with a non-renewable token.
+	minWait time.Duration
+	// ttlUnit converts a lease duration from vault (seconds) to a time.Duration.
+	ttlUnit time.Duration
+}
+
+func defaultRenewParams() renewParams {
+	return renewParams{
+		minBackoff: time.Second,
+		maxBackoff: renewMaxBackoff,
+		minWait:    time.Second,
+		ttlUnit:    time.Second,
+	}
+}
+
+// RenewToken keeps the client token valid until ctx is done. It starts from
+// first, the secret of the startup login (nil forces an immediate login), and
+// creates a new auth method with newAuth for each re-login.
+func RenewToken(ctx context.Context, client *vault.Client, newAuth AuthFactory, first *vault.Secret) {
+	renewToken(ctx, client, newAuth, first, defaultRenewParams())
+}
+
+func renewToken(ctx context.Context, client *vault.Client, newAuth AuthFactory, secret *vault.Secret, p renewParams) {
+	if newAuth == nil {
+		log.Error(ctx, "vault token renewal needs an auth method; renewal disabled")
+		return
+	}
+
+	backoff := p.minBackoff
+	waitBackoff := func() bool {
+		ok := sleepCtx(ctx, backoff)
+		backoff = min(backoff*backoffFactor, p.maxBackoff)
+		return ok
+	}
+
+	for ctx.Err() == nil {
+		if secret == nil {
+			var err error
+			secret, err = loginWith(ctx, client, newAuth)
+			if err != nil {
+				log.Error(ctx, "unable to authenticate to vault, retrying", "err", err, "retryIn", backoff)
+				if !waitBackoff() {
+					return
+				}
+				continue
+			}
+			log.Info(ctx, "successfully logged in to vault")
+			backoff = p.minBackoff
 		}
-		vaultLoginResp, err := login(ctx, client, authMethod)
+
+		err := manageTokenLifecycle(ctx, client, secret, p)
+		secret = nil
 		if err != nil {
-			log.Error(ctx, "unable to authenticate to Vault: %v", "err", err)
-		}
-		tokenErr := manageTokenLifecycle(ctx, client, vaultLoginResp)
-		if tokenErr != nil {
-			log.Error(ctx, "unable to start managing token lifecycle: %v", "err", tokenErr)
+			// Wait so that a token that logs in but never renews cannot cause a hot loop.
+			log.Error(ctx, "vault token lifecycle failed, logging in again", "err", err, "retryIn", backoff)
+			if !waitBackoff() {
+				return
+			}
 		}
 	}
 }
 
-func manageTokenLifecycle(ctx context.Context, client *vault.Client, token *vault.Secret) error {
-	renew := token.Auth.Renewable // You may notice a different top-level field called Renewable. That one is used for dynamic secrets renewal, not token renewal.
-	if !renew {
-		log.Info(ctx, "Token is not configured to be renewable. Re-attempting login.")
+// sleepCtx waits for d and reports false if ctx was done first.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// manageTokenLifecycle returns when the token must be replaced by a new login
+// or ctx is done.
+func manageTokenLifecycle(ctx context.Context, client *vault.Client, token *vault.Secret, p renewParams) error {
+	if token == nil || token.Auth == nil {
+		return errors.New("vault secret has no auth data")
+	}
+
+	// The top-level Renewable field is for dynamic secrets, not for tokens.
+	if !token.Auth.Renewable {
+		ttl := time.Duration(token.Auth.LeaseDuration) * p.ttlUnit
+		if ttl <= 0 {
+			log.Info(ctx, "vault token is not renewable and does not expire")
+			<-ctx.Done()
+			return nil
+		}
+		wait := max(ttl*ttlWaitNumerator/ttlWaitDenominator, p.minWait)
+		log.Info(ctx, "vault token is not renewable, logging in again later", "in", wait)
+		sleepCtx(ctx, wait)
 		return nil
 	}
 
@@ -174,22 +265,18 @@ func manageTokenLifecycle(ctx context.Context, client *vault.Client, token *vaul
 
 	for {
 		select {
-		// `DoneCh` will return if renewal fails, or if the remaining lease
-		// duration is under a built-in threshold and either renewing is not
-		// extending it or renewing is disabled. In any case, the caller
-		// needs to attempt to log in again.
+		case <-ctx.Done():
+			return nil
+		// DoneCh returns when renewal fails or the token reached its max TTL;
+		// either way a new login is needed.
 		case err := <-watcher.DoneCh():
 			if err != nil {
-				log.Error(ctx, "Failed to renew token: %v. Re-attempting login.", "error", err)
-				return nil
+				return fmt.Errorf("failed to renew vault token: %w", err)
 			}
-			// This occurs once the token has reached max TTL.
-			log.Info(ctx, "Token can no longer be renewed. Re-attempting login.")
+			log.Info(ctx, "vault token can no longer be renewed, logging in again")
 			return nil
-
-		// Successfully completed renewal
 		case renewal := <-watcher.RenewCh():
-			log.Info(ctx, "Vault token successfully renewed", "renewal", renewal.RenewedAt)
+			log.Info(ctx, "vault token successfully renewed", "renewedAt", renewal.RenewedAt)
 		}
 	}
 }

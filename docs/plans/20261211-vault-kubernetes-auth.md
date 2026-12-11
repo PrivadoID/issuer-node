@@ -196,23 +196,23 @@
 - Modify: `internal/providers/vault_test.go`
 - Modify: `internal/config/config.go`
 
-- [ ] add `AuthFactory` type and `NewVaultClientWithAuth` (see Provider API);
+- [x] add `AuthFactory` type and `NewVaultClientWithAuth` (see Provider API);
       keep `VaultClient` as a wrapper with the same signature
-- [ ] change `RenewToken(ctx, client, newAuth, first)`: start from `first`,
+- [x] change `RenewToken(ctx, client, newAuth, first)`: start from `first`,
       call `newAuth()` for each re-login
-- [ ] on login error: log, ctx-aware exponential backoff 1s→30s, `continue`
+- [x] on login error: log, ctx-aware exponential backoff 1s→30s, `continue`
       (no nil dereference in `manageTokenLifecycle`)
-- [ ] add `ctx.Done()` to the watcher select in `manageTokenLifecycle`; handle
+- [x] add `ctx.Done()` to the watcher select in `manageTokenLifecycle`; handle
       non-renewable tokens (2/3 TTL wait, or wait for ctx only when TTL = 0)
-- [ ] `KeyStoreConfig`: use `NewVaultClientWithAuth` and pass factory and first
+- [x] `KeyStoreConfig`: use `NewVaultClientWithAuth` and pass factory and first
       secret to `RenewToken`
-- [ ] write tests: failing factory/login does not panic, retries with growing
+- [x] write tests: failing factory/login does not panic, retries with growing
       delay, exits on context cancel during a backoff wait
-- [ ] write tests: renewable token starts the watcher without a second login
+- [x] write tests: renewable token starts the watcher without a second login
       (fake Vault counts login calls); cancel while the watcher runs returns
-- [ ] write tests: non-renewable token with TTL waits before re-login;
+- [x] write tests: non-renewable token with TTL waits before re-login;
       TTL = 0 does not re-login and returns on cancel
-- [ ] run `go test ./internal/providers/... ./internal/config/...` - must pass
+- [x] run `go test ./internal/providers/... ./internal/config/...` - must pass
       before task 3
 
 ### Task 3: Add Kubernetes auth to the provider
