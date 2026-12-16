@@ -318,10 +318,9 @@ jobs:
           sed -i "s/^appVersion:.*/appVersion: \"$VERSION\"/" k8s/helm/Chart.yaml
 
       - name: Helm upgrade
-        # No API login secrets: values-main.yaml (Demo) and values-develop.yaml (Testing) both set
-        # issuerInsecureMode: true, so these APIs are open by design and the chart leaves the login out.
-        # To put a login back, set issuerInsecureMode: false there and pass issuerApiAuthPassword and
-        # issuerApiAuthJwtSecret here (helm refuses to render without them).
+        # values-main.yaml (Demo) and values-develop.yaml (Testing) set issuerInsecureMode: false, so helm refuses
+        # to render until issuerApiAuthUser, issuerApiAuthPassword and issuerApiAuthJwtSecret are passed here.
+        # They are not passed yet: this step fails on purpose until they are, and the API never runs open.
         env:
           SHA: ${{ needs.check-images.outputs.sha }}
           SECRET_DATABASE_URL: ${{ secrets.ISSUER_NODE_DATABASE_URL }}
