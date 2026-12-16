@@ -9,10 +9,10 @@ issuernode_ui_repository_image: 654654630007.dkr.ecr.eu-west-1.amazonaws.com/iss
 issuernode_ui_repository_tag: latest  # overridden by --set issuernode_ui_repository_tag in workflow
 
 issuerName: "Privado ID - Demo"
-# Intentional: the public Demo issuer runs with no login. Anyone who can reach its API or UI can create identities,
-# issue and revoke credentials, and manage keys and payment options. The deploy workflow passes no API login
-# secrets for this reason; setting this to false needs them passed again (see deploy_eks.yaml, Helm upgrade).
-issuerInsecureMode: true
+# The API requires a login. With issuerInsecureMode: false the chart refuses to render unless
+# apiIssuerNode.configMap.issuerApiAuthUser, issuerApiAuthPassword and issuerApiAuthJwtSecret are passed
+# (see deploy_eks.yaml, Helm upgrade). Until the workflow passes them, deploys of this release fail closed.
+issuerInsecureMode: false
 ingressEnabled: true
 issuerResolverFile: ""  # set via --set-literal issuerResolverFile in workflow (secret: ISSUER_NODE_RESOLVER_FILE)
 namespace: billions
@@ -67,7 +67,7 @@ apiIssuerNode:
       app: issuer-node
 
   configMap:
-    # No issuerApiAuth* values: issuerInsecureMode is true, so the API runs without a login.
+    # issuerApiAuth* values are passed by the deploy workflow, never stored here.
     issuerCircuitPath: ./pkg/credentials/circuits
     issuerDbName: platformid
     issuerDbPassword: ""
