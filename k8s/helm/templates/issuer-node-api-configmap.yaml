@@ -20,9 +20,8 @@ data:
   ISSUER_INSECURE_MODE: {{ .Values.issuerInsecureMode | quote }}
   {{- if ne (toString .Values.issuerInsecureMode) "true" }}
   # Secure mode only: with ISSUER_INSECURE_MODE=true the API refuses to start if these are set.
-  ISSUER_API_AUTH_PASSWORD: {{ required "Set apiIssuerNode.configMap.issuerApiAuthPassword (the API and UI login password)" .Values.apiIssuerNode.configMap.issuerApiAuthPassword | quote }}
-  ISSUER_API_AUTH_USER: {{ required "Set apiIssuerNode.configMap.issuerApiAuthUser (the API and UI login)" .Values.apiIssuerNode.configMap.issuerApiAuthUser | quote }}
-  ISSUER_API_AUTH_JWT_SECRET: {{ required "Set apiIssuerNode.configMap.issuerApiAuthJwtSecret (signs the API tokens; at least 32 bytes, e.g. openssl rand -base64 32)" .Values.apiIssuerNode.configMap.issuerApiAuthJwtSecret | quote }}
+  # The login itself (user, password, JWT secret) comes from the api-auth Secret
+  # (issuer-node-api-auth-secret.yaml or apiIssuerNode.auth.existingSecret).
   ISSUER_API_AUTH_TOKEN_TTL: {{ .Values.apiIssuerNode.configMap.issuerApiAuthTokenTtl | quote }}
   {{- end }}
   {{- $kmsProviders := list .Values.apiIssuerNode.configMap.issuerKMSBJJProvider .Values.apiIssuerNode.configMap.issuerKMSETHProvider .Values.apiIssuerNode.configMap.issuerKMSSOLProvider }}

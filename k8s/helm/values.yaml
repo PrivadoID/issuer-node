@@ -54,6 +54,14 @@ apiIssuerNode:
     labels:
       app: issuer-node
 
+  auth:
+    # Name of a Secret in the release namespace with the keys ISSUER_API_AUTH_USER,
+    # ISSUER_API_AUTH_PASSWORD and ISSUER_API_AUTH_JWT_SECRET, created outside helm
+    # (kubectl create secret); its values are never stored in git or in the release.
+    # Empty: the chart renders <release>-api-auth from the issuerApiAuth* values below.
+    # Secure mode only (issuerInsecureMode: false).
+    existingSecret: ""
+
   configMap:
     issuerApiAuthPassword: ""
     issuerApiAuthUser: user-issuer
