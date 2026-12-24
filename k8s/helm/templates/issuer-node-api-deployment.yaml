@@ -29,6 +29,10 @@ spec:
           envFrom:
           - configMapRef:
               name: {{ include "privadoid-issuer.api-configmap.fullname" . }}
+          {{- if ne (toString .Values.issuerInsecureMode) "true" }}
+          - secretRef:
+              name: {{ include "privadoid-issuer.api-auth-secret.name" . }}
+          {{- end }}
           args: {{ .Values.apiIssuerNode.deployment.args }}
           command: {{ .Values.apiIssuerNode.deployment.command }}
           env:

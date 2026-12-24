@@ -241,3 +241,12 @@ false
 {{- define "privadoid-issuer.ui-configmap.fullname" -}}
 {{- printf "%s-ui-configmap" .Release.Name }}
 {{- end }}
+
+{{/*
+The Secret that holds the API login (ISSUER_API_AUTH_USER, ISSUER_API_AUTH_PASSWORD,
+ISSUER_API_AUTH_JWT_SECRET): apiIssuerNode.auth.existingSecret if set, else the
+one this chart renders from the apiIssuerNode.configMap.issuerApiAuth* values.
+*/}}
+{{- define "privadoid-issuer.api-auth-secret.name" -}}
+{{- .Values.apiIssuerNode.auth.existingSecret | default (printf "%s-api-auth" .Release.Name) }}
+{{- end }}
